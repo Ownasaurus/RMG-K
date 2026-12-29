@@ -13,7 +13,7 @@
 #include "../RMG-Core/m64p/Handle.hpp"
 #include "../RMG-Core/m64p/api/m64p_types.h"
 
-#include <quickjs.h>
+#include <quickjs/quickjs.h>
 
 #include <cstring>
 #include <cstdint>

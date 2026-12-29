@@ -14,6 +14,11 @@
 
 #ifdef _WIN32
 #include <Windows.h>
+#elif defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <pthread/qos.h>
 #else // Linux
 #include <QDBusConnection>
 #include <QDBusReply>
@@ -78,6 +83,43 @@ void setNetplayScheduling(bool netplay)
         PowerThrottlingState state = {kPowerThrottlingVersion, netplay ? kThrottleExecutionSpeed : 0, 0};
         setThreadInformation(GetCurrentThread(), kThreadPowerThrottling, &state, sizeof(state));
     }
+}
+} // namespace
+#elif defined(__APPLE__)
+// what @autoreleasepool compiles to
+extern "C" void* objc_autoreleasePoolPush(void);
+extern "C" void objc_autoreleasePoolPop(void* pool);
+
+namespace
+{
+// macOS runs threads without a quality of service on the efficiency cores when
+// it sees fit, and App Nap slows down an app (its timers too) whose window is
+// covered. Emulation has a deadline every frame, so opt out of both.
+id beginGameActivity(void)
+{
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+
+    // [[NSProcessInfo processInfo] beginActivityWithOptions:reason:]
+    const auto sendId = reinterpret_cast<id (*)(id, SEL)>(objc_msgSend);
+    const auto sendBegin = reinterpret_cast<id (*)(id, SEL, uint64_t, CFStringRef)>(objc_msgSend);
+    constexpr uint64_t NSActivityUserInitiatedAllowingIdleSystemSleep = 0x00FFFFFFULL & ~(1ULL << 20);
+    constexpr uint64_t NSActivityLatencyCritical = 0xFF00000000ULL;
+
+    id processInfo = sendId(reinterpret_cast<id>(objc_getClass("NSProcessInfo")), sel_registerName("processInfo"));
+    id activity = sendBegin(processInfo, sel_registerName("beginActivityWithOptions:reason:"),
+        NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical, CFSTR("RMG-K is running a game"));
+    return sendId(activity, sel_registerName("retain"));
+}
+
+void endGameActivity(id activity)
+{
+    const auto sendId = reinterpret_cast<id (*)(id, SEL)>(objc_msgSend);
+    const auto sendEnd = reinterpret_cast<void (*)(id, SEL, id)>(objc_msgSend);
+    const auto sendRelease = reinterpret_cast<void (*)(id, SEL)>(objc_msgSend);
+
+    id processInfo = sendId(reinterpret_cast<id>(objc_getClass("NSProcessInfo")), sel_registerName("processInfo"));
+    sendEnd(processInfo, sel_registerName("endActivity:"), activity);
+    sendRelease(activity, sel_registerName("release"));
 }
 } // namespace
 #endif
@@ -147,6 +189,9 @@ void EmulationThread::run(void)
     {
         setNetplayScheduling(true);
     }
+#elif defined(__APPLE__)
+    void* pool = objc_autoreleasePoolPush();
+    id activity = beginGameActivity();
 #endif
 
     emit this->on_Emulation_Started();
@@ -159,6 +204,9 @@ void EmulationThread::run(void)
     {
         setNetplayScheduling(false);
     }
+#elif defined(__APPLE__)
+    endGameActivity(activity);
+    objc_autoreleasePoolPop(pool);
 #endif
     emit this->on_Emulation_Finished(ret, QString::fromStdString(CoreGetError()));
 
@@ -179,6 +227,12 @@ void EmulationThread::inhibitScreensaver(void)
 {
 #ifdef _WIN32
     SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED);
+#elif defined(__APPLE__)
+    if (this->powerAssertionId == kIOPMNullAssertionID)
+    {
+        IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionLevelOn,
+                                    CFSTR("RMG-K is running a game"), &this->powerAssertionId);
+    }
 #else
     this->dbusCookieId = 0;
     this->dbusInterface = new QDBusInterface("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver", QDBusConnection::sessionBus());
@@ -199,6 +253,12 @@ void EmulationThread::uninhibitScreensaver(void)
 {
 #ifdef _WIN32
     SetThreadExecutionState(ES_CONTINUOUS);
+#elif defined(__APPLE__)
+    if (this->powerAssertionId != kIOPMNullAssertionID)
+    {
+        IOPMAssertionRelease(this->powerAssertionId);
+        this->powerAssertionId = kIOPMNullAssertionID;
+    }
 #else
     if (this->dbusInterface == nullptr)
     {

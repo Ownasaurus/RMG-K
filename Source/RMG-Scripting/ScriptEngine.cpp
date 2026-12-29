@@ -16,8 +16,8 @@
 #include "NetplayModule.hpp"
 #include "../RMG-Core/Emulation.hpp"
 
-#include <quickjs.h>
-#include <quickjs-libc.h>
+#include <quickjs/quickjs.h>
+#include <quickjs/quickjs-libc.h>
 
 #include <filesystem>
 #include <iostream>

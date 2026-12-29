@@ -8,7 +8,7 @@
  *  along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 #pragma once
-#include <quickjs.h>
+#include <quickjs/quickjs.h>
 
 namespace RMGScript {
 

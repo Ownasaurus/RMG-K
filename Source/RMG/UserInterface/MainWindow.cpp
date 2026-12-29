@@ -32,6 +32,7 @@
 #include "n02_client.h"
 #include "kailleraclient.h"
 #endif // NETPLAY
+#include <RMG-Core/LibraryExtension.hpp>
 #include <RMG-Core/Volume.hpp>
 #include "UserInterface/EventFilter.hpp"
 #include "UserInterface/Dialog/Lobby/LobbyTheme.hpp"
@@ -166,29 +167,16 @@ InputPluginType plugin_type_from_filename(const std::string& value)
 
 std::string plugin_filename_from_type(InputPluginType type)
 {
-#ifdef _WIN32
     switch (type)
     {
     case InputPluginType::Gamecube:
-        return "RMG-Input-GCA.dll";
+        return "RMG-Input-GCA" CORE_LIBRARY_EXT_STR;
     case InputPluginType::Raphnet:
-        return "mupen64plus-input-raphnetraw.dll";
+        return "mupen64plus-input-raphnetraw" CORE_LIBRARY_EXT_STR;
     case InputPluginType::USB:
     default:
-        return "RMG-Input.dll";
+        return "RMG-Input" CORE_LIBRARY_EXT_STR;
     }
-#else
-    switch (type)
-    {
-    case InputPluginType::Gamecube:
-        return "RMG-Input-GCA.so";
-    case InputPluginType::Raphnet:
-        return "mupen64plus-input-raphnetraw.so";
-    case InputPluginType::USB:
-    default:
-        return "RMG-Input.so";
-    }
-#endif
 }
 
 } // namespace
@@ -6921,6 +6909,11 @@ void MainWindow::on_VidExt_Init(VidExtRenderMode renderMode)
 
 void MainWindow::on_VidExt_SetupOGL(QSurfaceFormat format, QThread* thread)
 {
+#ifdef __APPLE__
+    // on macOS MoveContextToThread() creates the native window,
+    // and the window ignores a format that's set after that
+    this->ui_Widget_OpenGL->setFormat(format);
+#endif // __APPLE__
     this->ui_Widget_OpenGL->MoveContextToThread(thread, &format);
     // on wayland setting the surface format
     // fails for some reason, and if we set it anyways

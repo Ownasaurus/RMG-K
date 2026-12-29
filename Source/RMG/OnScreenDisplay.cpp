@@ -24,6 +24,9 @@
 #ifdef _WIN32
 #include <dwrite.h>
 #include <wrl/client.h>
+#elif defined(__APPLE__)
+#include <CoreText/CoreText.h>
+#include <climits>
 #else
 #include <fontconfig/fontconfig.h>
 #endif
@@ -291,6 +294,14 @@ static std::vector<OnScreenDisplayFallbackFont> OnScreenDisplayReadFallbackFonts
     const Candidates chinese = {{"msyh.ttc", 0}, {"msyh.ttf", 0}, {"msjh.ttc", 0}, {"simsun.ttc", 0}};
     const Candidates korean = {{"malgun.ttf", 0}};
     const Candidates emoji = {{"seguiemj.ttf", 0}, {"seguisym.ttf", 0}};
+#elif defined(__APPLE__)
+    // Apple Color Emoji only has pictures, which ImGui can't draw.
+    const std::filesystem::path directory = "/System/Library/Fonts";
+    const Candidates japanese = {{"\u30D2\u30E9\u30AE\u30CE\u89D2\u30B4\u30B7\u30C3\u30AF W3.ttc", 0},
+                                 {"Supplemental/Arial Unicode.ttf", 0}};
+    const Candidates chinese = {{"Hiragino Sans GB.ttc", 0}, {"STHeiti Light.ttc", 0}, {"PingFang.ttc", 0}};
+    const Candidates korean = {{"AppleSDGothicNeo.ttc", 0}, {"Supplemental/AppleGothic.ttf", 0}};
+    const Candidates emoji = {{"Apple Symbols.ttf", 0}};
 #else
     const std::filesystem::path directory = "/usr/share/fonts";
     // Noto Sans CJK puts every language in one file; the index picks which one wins.
@@ -496,6 +507,56 @@ static std::filesystem::path installedFontFile(const std::string& family, int& f
         return {};
     path.resize(length);
     faceIndex = static_cast<int>(face->GetIndex());
+    return path;
+#elif defined(__APPLE__)
+    std::filesystem::path path;
+    CFStringRef name = CFStringCreateWithCString(nullptr, family.c_str(), kCFStringEncodingUTF8);
+    if (!name)
+        return {};
+    const void* keys[] = {kCTFontFamilyNameAttribute};
+    const void* values[] = {name};
+    CFDictionaryRef attributes = CFDictionaryCreate(nullptr, keys, values, 1, &kCFTypeDictionaryKeyCallBacks,
+                                                    &kCFTypeDictionaryValueCallBacks);
+    CFSetRef mandatory = CFSetCreate(nullptr, keys, 1, &kCFTypeSetCallBacks);
+    CTFontDescriptorRef query = CTFontDescriptorCreateWithAttributes(attributes);
+    // null when the family isn't installed
+    CTFontDescriptorRef match = CTFontDescriptorCreateMatchingFontDescriptor(query, mandatory);
+    if (match)
+    {
+        CFURLRef url = static_cast<CFURLRef>(CTFontDescriptorCopyAttribute(match, kCTFontURLAttribute));
+        CFTypeRef face = CTFontDescriptorCopyAttribute(match, kCTFontNameAttribute);
+        UInt8 buffer[PATH_MAX];
+        if (url && CFURLGetFileSystemRepresentation(url, true, buffer, sizeof(buffer)))
+        {
+            path = reinterpret_cast<const char*>(buffer);
+            // a collection's faces are listed in the order they're in the file
+            CFArrayRef faces = CTFontManagerCreateFontDescriptorsFromURL(url);
+            for (CFIndex i = 0; faces && face && i < CFArrayGetCount(faces); ++i)
+            {
+                CFTypeRef other = CTFontDescriptorCopyAttribute(
+                    static_cast<CTFontDescriptorRef>(CFArrayGetValueAtIndex(faces, i)), kCTFontNameAttribute);
+                const bool same = other && CFEqual(other, face);
+                if (other)
+                    CFRelease(other);
+                if (same)
+                {
+                    faceIndex = static_cast<int>(i);
+                    break;
+                }
+            }
+            if (faces)
+                CFRelease(faces);
+        }
+        if (face)
+            CFRelease(face);
+        if (url)
+            CFRelease(url);
+        CFRelease(match);
+    }
+    CFRelease(query);
+    CFRelease(mandatory);
+    CFRelease(attributes);
+    CFRelease(name);
     return path;
 #else
     FcPattern* query = FcPatternCreate();

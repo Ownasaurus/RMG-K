@@ -10,7 +10,7 @@
 #ifndef RMGK_SCRIPT_ENGINE_HPP
 #define RMGK_SCRIPT_ENGINE_HPP
 
-#include <quickjs.h>
+#include <quickjs/quickjs.h>
 
 #include <atomic>
 #include <chrono>

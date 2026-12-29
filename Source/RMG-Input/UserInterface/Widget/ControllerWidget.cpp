@@ -18,6 +18,7 @@
 #include "UserInterface/UICommon.hpp"
 #include "common.hpp"
 
+#include <RMG-Core/LibraryExtension.hpp>
 #include <RMG-Core/RomSettings.hpp>
 #include <RMG-Core/RomHeader.hpp>
 #include <RMG-Core/Raphnet.hpp>
@@ -867,11 +868,7 @@ void ControllerWidget::on_inputDeviceComboBox_currentIndexChanged(int value)
             if (result == QMessageBox::Yes)
             {
                 // Set the input plugin to raphnetraw
-#ifdef _WIN32
-                CoreSettingsSetValue(SettingsID::Core_INPUT_Plugin, std::string("mupen64plus-input-raphnetraw.dll"));
-#else
-                CoreSettingsSetValue(SettingsID::Core_INPUT_Plugin, std::string("mupen64plus-input-raphnetraw.so"));
-#endif
+                CoreSettingsSetValue(SettingsID::Core_INPUT_Plugin, std::string("mupen64plus-input-raphnetraw" CORE_LIBRARY_EXT_STR));
                 CoreSettingsSave();
                 emit this->RaphnetPluginSwitchRequested();
                 return;

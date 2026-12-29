@@ -10,6 +10,8 @@
 #ifndef CORE_LIBRARY_HPP
 #define CORE_LIBRARY_HPP
 
+#include "LibraryExtension.hpp"
+
 #include <filesystem>
 #include <string>
 
@@ -17,12 +19,10 @@
 #include <windows.h>
 typedef HMODULE CoreLibraryHandle;
 typedef FARPROC CoreLibrarySymbol;
-#define CORE_LIBRARY_EXT_STR ".dll"
 #define CORE_EXPORT __declspec(dllexport)
 #else // Unix
 typedef void*   CoreLibraryHandle;
 typedef void*   CoreLibrarySymbol;
-#define CORE_LIBRARY_EXT_STR ".so"
 #define CORE_EXPORT __attribute__((visibility("default")))
 #endif // _WIN32
 

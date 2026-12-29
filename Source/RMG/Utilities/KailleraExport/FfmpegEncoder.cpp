@@ -9,12 +9,18 @@
 #include <io.h>
 #include <windows.h>
 #else
+#include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
 #include <poll.h>
 #include <locale.h>
 #include <unistd.h>
+#include <signal.h>
+#ifdef __linux__
 #include <sys/syscall.h>
+#else
+#include <chrono>
+#endif
 #include <sys/wait.h>
 #endif
 
@@ -193,6 +199,9 @@ static bool runCommandWithCapturedOutputPosix(const std::vector<std::string> arg
         //Close unused write pipe
         close(rwPipe[WRITE_PIPE]);
 
+        int childExitCode = 0;
+
+#ifdef __linux__
         int fd = syscall(SYS_pidfd_open, childPid, 0);
         struct pollfd pfd = {fd, POLLIN, 0};
 
@@ -218,10 +227,34 @@ static bool runCommandWithCapturedOutputPosix(const std::vector<std::string> arg
         }
 
         //Wait for the child process to exit
-        int childExitCode;
         waitpid(childPid, &childExitCode, 0);
 
         close(fd);
+#else
+        //There are no pidfds to wait on, so ask for the child's state instead
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+        while (true)
+        {
+            const pid_t result = waitpid(childPid, &childExitCode, WNOHANG);
+            if (result == childPid)
+            {
+                break;
+            }
+            if (result == -1 && errno != EINTR)
+            {
+                close(rwPipe[READ_PIPE]);
+                return false;
+            }
+            if (std::chrono::steady_clock::now() >= deadline)
+            {
+                kill(childPid, SIGKILL);
+                waitpid(childPid, &childExitCode, 0);
+                close(rwPipe[READ_PIPE]);
+                return false;
+            }
+            usleep(2000);
+        }
+#endif
 
         if (WIFEXITED(childExitCode))
         {
@@ -697,11 +730,13 @@ bool FfmpegEncoder::openEncoder(const FfmpegEncoderConfig& config, std::string* 
         return fail(errorMessage, "Failed to create FFmpeg stdin pipe");
     }
 
+#ifdef F_SETPIPE_SZ
     //As defined in /proc/sys/fs/pipe-max-size
     const int maxPipeSize = 16 << 16;
 
     //Set the write pipe's capacity to the max unprivileged size - the pipe will continue with the default value if it fails
     fcntl(rwPipe[WRITE_PIPE], F_SETPIPE_SZ, maxPipeSize);
+#endif
 
     m_ProcessPid = fork();
 

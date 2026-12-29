@@ -31,8 +31,10 @@ target_include_directories(RMG-Scripting PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../
     ${CURL_INCLUDE_DIRS}
 )
+# Not the quickjs directory itself: its VERSION file would be found in place
+# of the C++ <version> header on case-insensitive file systems (macOS).
 target_include_directories(RMG-Scripting PRIVATE
-    ${CMAKE_SOURCE_DIR}/Source/3rdParty/quickjs
+    ${CMAKE_SOURCE_DIR}/Source/3rdParty
 )
 
 target_include_directories(RMG-Scripting PRIVATE

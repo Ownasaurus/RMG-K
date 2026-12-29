@@ -25,6 +25,10 @@
 #include <Windows.h>
 #include <shlobj.h>
 #endif // _WIN32
+#ifdef __APPLE__
+#include <climits>
+#include <mach-o/dyld.h>
+#endif // __APPLE__
 
 //
 // Local Variables
@@ -61,6 +65,18 @@ static std::filesystem::path get_exe_directory(void)
         throw std::runtime_error("get_exe_directory: GetModuleFileNameW() failed");
     }
     directory = std::filesystem::path(buffer).parent_path();
+#elif defined(__APPLE__)
+    char buffer[PATH_MAX] = {0};
+    uint32_t bufferSize = sizeof(buffer);
+    if (_NSGetExecutablePath(buffer, &bufferSize) != 0)
+    {
+        throw std::runtime_error("get_exe_directory: _NSGetExecutablePath() failed");
+    }
+    directory = std::filesystem::canonical(buffer, errorCode).parent_path();
+    if (errorCode)
+    {
+        throw std::runtime_error("get_exe_directory: std::filesystem::canonical() failed: " + errorCode.message());
+    }
 #else // _WIN32
     directory =  std::filesystem::canonical("/proc/self/exe", errorCode).parent_path();
     if (errorCode)
@@ -70,6 +86,22 @@ static std::filesystem::path get_exe_directory(void)
 #endif // _WIN32
     return directory.make_preferred();
 }
+
+#ifdef __APPLE__
+// RMG-K.app/Contents/Resources when running from an app
+// bundle, else an empty path
+static std::filesystem::path get_bundle_resources_directory(void)
+{
+    const std::filesystem::path exeDirectory = get_exe_directory();
+    if (exeDirectory.filename() != "MacOS" ||
+        exeDirectory.parent_path().filename() != "Contents")
+    {
+        return {};
+    }
+
+    return exeDirectory.parent_path() / "Resources";
+}
+#endif // __APPLE__
 #endif // PORTABLE_INSTALL
 
 #ifdef _WIN32
@@ -124,6 +156,15 @@ static std::filesystem::path get_var_directory(std::string var, std::string appe
 
     return directory.make_preferred();
 }
+
+#ifdef __APPLE__
+// laid out like %APPDATA%/RMG on Windows
+static std::filesystem::path get_application_support_directory(std::string directory)
+{
+    const std::string append = "/Library/Application Support/RMG-K/" + directory;
+    return get_var_directory("HOME", append, "HOME", append);
+}
+#endif // __APPLE__
 #endif // _WIN32
 
 //
@@ -180,6 +221,16 @@ CORE_EXPORT bool CoreGetPortableDirectoryMode(void)
     std::filesystem::path exeDirectory;
     std::filesystem::path configFile;
     std::filesystem::path portableFile;
+
+#ifdef __APPLE__
+    // an app bundle is signed and can be read-only, so its
+    // settings and saves never live next to the executable
+    if (!get_bundle_resources_directory().empty())
+    {
+        portable = false;
+        return false;
+    }
+#endif // __APPLE__
 
     exeDirectory      = get_exe_directory();
     configFile        = exeDirectory;
@@ -289,6 +340,8 @@ CORE_EXPORT std::filesystem::path CoreGetUserConfigDirectory(void)
 #ifdef _WIN32
         directory = get_appdata_directory("Config");
 
+#elif defined(__APPLE__)
+        directory = get_application_support_directory("Config");
 #else
         directory = get_var_directory("XDG_CONFIG_HOME", "/RMG", "HOME", "/.config/RMG");
 #endif // _WIN32
@@ -310,6 +363,8 @@ CORE_EXPORT std::filesystem::path CoreGetDefaultSaveDirectory(void)
 #ifdef _WIN32
         directory = get_appdata_directory("Save/Game");
 
+#elif defined(__APPLE__)
+        directory = get_application_support_directory("Save/Game");
 #else
         directory = CoreGetUserDataDirectory();
         directory += "/Save/Game";
@@ -332,6 +387,8 @@ CORE_EXPORT std::filesystem::path CoreGetDefaultSaveStateDirectory(void)
 #ifdef _WIN32
         directory = get_appdata_directory("Save/State");
 
+#elif defined(__APPLE__)
+        directory = get_application_support_directory("Save/State");
 #else
         directory = CoreGetUserDataDirectory();
         directory += "/Save/State";
@@ -354,6 +411,8 @@ CORE_EXPORT std::filesystem::path CoreGetDefaultScreenshotDirectory(void)
 #ifdef _WIN32
         directory = get_appdata_directory("Screenshots");
 
+#elif defined(__APPLE__)
+        directory = get_application_support_directory("Screenshots");
 #else
         directory = CoreGetUserDataDirectory();
         directory += "/Screenshots";
@@ -396,6 +455,8 @@ CORE_EXPORT std::filesystem::path CoreGetUserDataDirectory(void)
     {
 #ifdef _WIN32
         directory = get_appdata_directory("Data");
+#elif defined(__APPLE__)
+        directory = get_application_support_directory("Data");
 #else
         directory = get_var_directory("XDG_DATA_HOME", "/RMG", "HOME", "/.local/share/RMG");
 #endif // _WIN32
@@ -417,6 +478,8 @@ CORE_EXPORT std::filesystem::path CoreGetUserCacheDirectory(void)
 #ifdef _WIN32
         directory = get_appdata_directory("Cache");
 
+#elif defined(__APPLE__)
+        directory = get_var_directory("HOME", "/Library/Caches/RMG-K", "HOME", "/Library/Caches/RMG-K");
 #else
         directory = get_var_directory("XDG_CACHE_HOME", "/RMG", "HOME", "/.cache/RMG");
 #endif // _WIN32
@@ -435,6 +498,15 @@ CORE_EXPORT std::filesystem::path CoreGetSharedDataDirectory(void)
     else
     {
         directory = get_exe_directory();
+#ifdef __APPLE__
+        // code signing only allows code in Contents/MacOS,
+        // so in an app bundle the data is in Contents/Resources
+        const std::filesystem::path resourcesDirectory = get_bundle_resources_directory();
+        if (!resourcesDirectory.empty())
+        {
+            directory = resourcesDirectory;
+        }
+#endif // __APPLE__
         directory += "/Data";
     }
 #else // Linux install

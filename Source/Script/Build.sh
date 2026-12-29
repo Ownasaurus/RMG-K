@@ -3,12 +3,21 @@ set -ex
 script_dir="$(dirname "$0")"
 toplvl_dir="$(realpath "$script_dir/../../")"
 build_config="Debug"
-threads="${BUILD_THREADS:-$(nproc)}"
+if [[ $(uname -s) = "Darwin" ]]
+then
+    threads="${BUILD_THREADS:-$(sysctl -n hw.ncpu)}"
+else
+    threads="${BUILD_THREADS:-$(nproc)}"
+fi
 kaillera_app_version_override=""
 generator="Unix Makefiles"
 install_cheats="ON"
 bundle_dependencies="ON"
 use_angrylion="ON"
+if [[ $(uname -s) = "Darwin" ]]
+then
+    use_angrylion="OFF" # not ported to macOS
+fi
 
 if [[ "$1" = "--help" ]] || [[ "$1" = "-h" ]]; then
     echo "$0 [Build Config] [Thread Count] [--kaillera-app-version <version>] [--no-cheats] [--no-angrylion] [--no-bundle-dependencies] [--fast-dev]"

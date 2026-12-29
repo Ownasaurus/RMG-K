@@ -18,6 +18,10 @@
 #include <immintrin.h>
 #endif
 
+#elif defined(__APPLE__)
+
+#include <mach/mach_time.h>
+
 #elif defined(__linux__)
 
 #include <cerrno>
@@ -191,6 +195,29 @@ inline void SpinUntilQpc(std::int64_t deadline) noexcept
     }
 }
 
+#elif defined(__APPLE__)
+
+inline std::uint64_t MicrosecondsToMachTicks(
+    std::int64_t microseconds) noexcept
+{
+    static const mach_timebase_info_data_t timebase = [] {
+        mach_timebase_info_data_t value{};
+
+        if (mach_timebase_info(&value) != KERN_SUCCESS ||
+            value.numer == 0)
+        {
+            value.numer = value.denom = 1;
+        }
+
+        return value;
+    }();
+
+    // Round upward so the requested deadline is not shortened.
+    return (static_cast<std::uint64_t>(microseconds) * 1'000 *
+                timebase.denom + timebase.numer - 1) /
+        timebase.numer;
+}
+
 #elif defined(__linux__)
 
 inline std::int64_t MonotonicNowNanoseconds() noexcept
@@ -317,6 +344,27 @@ inline void PreciseWaitFor(
     }
 
     detail::SpinUntilQpc(deadline);
+
+#elif defined(__APPLE__)
+
+    // mach_wait_until wakes closer to its deadline than nanosleep, which is
+    // what std::this_thread uses; it may only return early on a signal.
+    const std::uint64_t deadline =
+        mach_absolute_time() +
+        detail::MicrosecondsToMachTicks(totalUs);
+
+    const std::uint64_t kernelDeadline =
+        deadline - detail::MicrosecondsToMachTicks(tailUs);
+
+    while (mach_absolute_time() < kernelDeadline)
+    {
+        mach_wait_until(kernelDeadline);
+    }
+
+    while (mach_absolute_time() < deadline)
+    {
+        detail::CpuRelax();
+    }
 
 #elif defined(__linux__)
 

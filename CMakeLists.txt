@@ -18,6 +18,24 @@ set(KAILLERA_APP_VERSION_OVERRIDE "" CACHE STRING "Override Kaillera app version
 
 project(RMG)
 
+if (APPLE)
+    # Homebrew installs to /opt/homebrew on Apple Silicon, which the compiler
+    # and the linker don't search by default. The plugins that are built as
+    # external projects get these through BASE_CMAKE_CONFIGURE_ARGS and
+    # pkg-config in Source/3rdParty/CMakeLists.txt.
+    find_program(BREW_EXECUTABLE brew)
+    if (BREW_EXECUTABLE)
+        execute_process(
+            COMMAND ${BREW_EXECUTABLE} --prefix
+            OUTPUT_VARIABLE HOMEBREW_PREFIX
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        list(APPEND CMAKE_PREFIX_PATH "${HOMEBREW_PREFIX}" "${HOMEBREW_PREFIX}/opt/qt")
+        include_directories(SYSTEM "${HOMEBREW_PREFIX}/include")
+        link_directories("${HOMEBREW_PREFIX}/lib")
+    endif()
+endif()
+
 if (SCRIPTING)
     add_definitions(-DSCRIPTING_ENABLED)
 endif()
@@ -128,9 +146,20 @@ if (APPIMAGE_UPDATER AND WIN32)
     set(APPIMAGE_UPDATER OFF)
 endif()
 
+if (APPLE AND (UPDATER OR APPIMAGE_UPDATER))
+    message(WARNING "The updater is not supported on macOS yet, disabling UPDATER!")
+    set(UPDATER OFF)
+    set(APPIMAGE_UPDATER OFF)
+endif()
+
 if (UPDATER AND NOT WIN32 AND NOT APPIMAGE_UPDATER)
     message(WARNING "Only AppImage updater is supported on linux, disabling UPDATER!")
     set(UPDATER OFF)
+endif()
+
+if (APPLE AND NOT PORTABLE_INSTALL)
+    message(WARNING "Not-Portable build not supported on macOS, re-enabling PORTABLE_INSTALL!")
+    set(PORTABLE_INSTALL ON)
 endif()
 
 if (FORCE_XCB AND WIN32)

@@ -486,6 +486,15 @@ static QString findPathFfmpeg()
         return executable;
     }
 
+#ifdef __APPLE__
+    // apps started from Finder don't get the shell's PATH
+    executable = QStandardPaths::findExecutable("ffmpeg", {"/opt/homebrew/bin", "/usr/local/bin"});
+    if (!executable.isEmpty())
+    {
+        return executable;
+    }
+#endif
+
 #ifdef _WIN32
     executable = QStandardPaths::findExecutable("ffmpeg.exe");
     if (!executable.isEmpty())

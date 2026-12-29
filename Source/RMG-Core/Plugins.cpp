@@ -1172,11 +1172,7 @@ CORE_EXPORT bool CorePluginsApplyNetplayMode(bool synced)
         const std::string gfxFile = std::filesystem::path(
             l_PluginFiles[static_cast<int>(CorePluginType::Gfx) - 1]).filename().string();
         const bool hle = gfxFile.find("GLideN64") != std::string::npos;
-#ifdef _WIN32
-        const std::string extension = ".dll";
-#else
-        const std::string extension = ".so";
-#endif
+        const std::string extension = CORE_LIBRARY_EXT_STR;
         if (!hle)
         {
             // cxd4 has to run the microcode itself here, with nothing that

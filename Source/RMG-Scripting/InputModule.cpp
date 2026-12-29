@@ -9,7 +9,7 @@
 #include "InputModule.hpp"
 #include "../RMG-Core/Emulation.hpp"
 
-#include <quickjs.h>
+#include <quickjs/quickjs.h>
 
 #include <cstdint>
 

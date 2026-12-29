@@ -104,6 +104,11 @@ if(UNIX)
     target_link_libraries(RMG-Core PRIVATE dl)
 endif(UNIX)
 
+if(APPLE)
+    # not a part of the C library on macOS
+    target_link_libraries(RMG-Core PRIVATE iconv)
+endif(APPLE)
+
 if(WIN32)
     target_link_libraries(RMG-Core PRIVATE wsock32 ws2_32 ${ICONV_LIBRARIES})
 endif(WIN32)

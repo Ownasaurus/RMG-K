@@ -10,6 +10,8 @@
 #ifndef CORE_PLUGINS_HPP
 #define CORE_PLUGINS_HPP
 
+#include "LibraryExtension.hpp"
+
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -71,11 +73,7 @@ bool CorePluginsConfigureInputLive(ShowLiveInputDialog showDialog, void* context
 
 // The input plugin that lets players use different controller types: the core
 // loads it, and it hands each player's calls to the plugin for their type.
-#ifdef _WIN32
-#define CORE_MIXED_INPUT_PLUGIN "RMG-Input-Mixed.dll"
-#else
-#define CORE_MIXED_INPUT_PLUGIN "RMG-Input-Mixed.so"
-#endif
+#define CORE_MIXED_INPUT_PLUGIN "RMG-Input-Mixed" CORE_LIBRARY_EXT_STR
 bool CoreIsMixedInputPlugin(const std::string& file);
 // Each player's controller type, 0 USB/keyboard, 1 raphnet, 2 GameCube: the
 // configured input plugin's for every player, or with the mixed plugin, each

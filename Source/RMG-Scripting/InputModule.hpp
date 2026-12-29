@@ -1,7 +1,7 @@
 #ifndef INPUTMODULE_HPP
 #define INPUTMODULE_HPP
 
-#include <quickjs.h>
+#include <quickjs/quickjs.h>
 
 namespace RMGScript {
 

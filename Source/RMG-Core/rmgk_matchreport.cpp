@@ -53,6 +53,10 @@ extern char recording_player_names[4][32];
 #include <sys/file.h>
 #include <sys/utsname.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#endif
 #endif
 
 #include <algorithm>
@@ -206,6 +210,13 @@ unsigned long registry_number(const wchar_t* key, const wchar_t* name)
     RegGetValueW(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_DWORD, nullptr, &value, &size);
     return value;
 }
+#elif defined(__APPLE__)
+std::string sysctl_text(const char* name)
+{
+    char text[256] = {};
+    size_t size = sizeof(text) - 1;
+    return sysctlbyname(name, text, &size, nullptr, 0) == 0 ? std::string(text) : std::string();
+}
 #else
 // The value of the first "name : value" line.
 std::string proc_value(const char* path, const char* name)
@@ -229,6 +240,8 @@ std::string processor_text()
 {
 #ifdef _WIN32
     std::string name = registry_text(L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString");
+#elif defined(__APPLE__)
+    std::string name = sysctl_text("machdep.cpu.brand_string");
 #else
     std::string name = proc_value("/proc/cpuinfo", "model name");
 #endif
@@ -251,6 +264,20 @@ std::string memory_text()
     }
     std::snprintf(text, sizeof(text), "%.1f GB, %.1f GB free when the match started",
         static_cast<double>(status.ullTotalPhys) / 1073741824.0, static_cast<double>(status.ullAvailPhys) / 1073741824.0);
+#elif defined(__APPLE__)
+    uint64_t total = 0;
+    size_t size = sizeof(total);
+    vm_statistics64_data_t memory{};
+    mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+    if (sysctlbyname("hw.memsize", &total, &size, nullptr, 0) != 0 ||
+        host_statistics64(mach_host_self(), HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&memory), &count) != KERN_SUCCESS)
+    {
+        return "unknown";
+    }
+    // inactive pages are given to whoever needs memory
+    const uint64_t available = (static_cast<uint64_t>(memory.free_count) + memory.inactive_count) * vm_kernel_page_size;
+    std::snprintf(text, sizeof(text), "%.1f GB, %.1f GB free when the match started",
+        static_cast<double>(total) / 1073741824.0, static_cast<double>(available) / 1073741824.0);
 #else
     std::snprintf(text, sizeof(text), "%.1f GB, %.1f GB free when the match started",
         std::atof(proc_value("/proc/meminfo", "MemTotal").c_str()) / 1048576.0,
@@ -267,6 +294,8 @@ std::string system_text()
     // Windows 11 still calls itself Windows 10 in the registry.
     return std::string(std::atoi(build.c_str()) >= 22000 ? "Windows 11 " : "Windows 10 or older ") +
         registry_text(key, L"DisplayVersion") + ", build " + build + "." + std::to_string(registry_number(key, L"UBR"));
+#elif defined(__APPLE__)
+    return "macOS " + sysctl_text("kern.osproductversion") + ", build " + sysctl_text("kern.osversion");
 #else
     utsname name{};
     return uname(&name) == 0 ? std::string(name.sysname) + " " + name.release : "unknown";

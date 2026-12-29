@@ -261,7 +261,30 @@ struct PendingHint
 };
 PendingHint pending;
 std::atomic_flag ready{};
-std::jthread sender;
+// Like a std::jthread, which Apple's standard library doesn't have.
+void dispatch();
+struct Sender
+{
+    std::thread thread;
+    std::atomic<bool> stopping = false;
+
+    ~Sender() { stop(); }
+    bool joinable() const { return thread.joinable(); }
+    void start()
+    {
+        stopping = false;
+        thread = std::thread(dispatch);
+    }
+    void stop()
+    {
+        if (!thread.joinable()) return;
+        stopping = true;
+        ready.test_and_set();
+        ready.notify_one();
+        thread.join();
+    }
+};
+Sender sender;
 // By peer index. Only the sender adds to them; reset joins it first.
 std::array<std::atomic<unsigned int>, maxSeats> packetsSent{};
 
@@ -349,13 +372,12 @@ void onPadSample(std::uint64_t sampleTicket, std::uint32_t pad)
     wakeSender();
 }
 
-void dispatch(std::stop_token stop)
+void dispatch()
 {
-    std::stop_callback stopWake(stop, wakeSender);
     for (;;) {
         ready.wait(false);
         ready.clear();
-        if (stop.stop_requested()) return;
+        if (sender.stopping) return;
         PendingHint hint;
         {
             std::lock_guard lock(outgoingMutex);
@@ -466,7 +488,7 @@ void confirmSeat(int frame, const unsigned char* actual)
 
 void LobbyButtonHints::reset(std::uint64_t match, int epoch, int localSeat, const std::vector<RemoteSeat>& remotes)
 {
-    sender = {}; // request stop, wake the wait, and join before replacing the session
+    sender.stop(); // wakes the wait and joins, before replacing the session
     // A late join starts the match's next session: senders keep their records,
     // and the setting stays as the match began.
     const bool sameMatch = match && match == session.match;
@@ -597,7 +619,7 @@ void LobbyButtonHints::receive(int currentFrame)
                 peer->hintSeat = seat <= maxSeats && ((peer->seats >> (seat - 1)) & 1) ? seat : 0;
             if (!sender.joinable() && (armInputSamples || armPlugin || armPadSamples)) {
                 try {
-                    sender = std::jthread(dispatch);
+                    sender.start();
                 } catch (const std::system_error&) {
                     // Receiving still works if a sender thread cannot be started.
                     armPlugin = nullptr;

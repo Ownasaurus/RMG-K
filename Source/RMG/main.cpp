@@ -11,6 +11,7 @@
 #include <UserInterface/WheelGuard.hpp>
 #include <Utilities/Translation.hpp>
 #include <Utilities/GpuSelect.hpp>
+#include <Utilities/MacVulkan.hpp>
 #if defined(NETPLAY)
 #include <Utilities/KailleraExport/KrecMp4Export.hpp>
 #include <UserInterface/StreamViewer/StreamViewerProtocol.hpp>
@@ -230,12 +231,29 @@ int main(int argc, char **argv)
     // This ensures Kaillera dialog windows are grouped with the main RMG-K window
     SetCurrentProcessExplicitAppUserModelID(L"RMG-K.RMG-K");
 #else
-    // on Linux we need to install signal handlers,
+    // on Linux and macOS we need to install signal handlers,
     // so we can exit cleanly when the user presses
     // i.e control+c
     signal(SIGINT,  signal_handler);
     signal(SIGTERM, signal_handler);
+#endif // _WIN32
 
+#if defined(__APPLE__)
+    // Vulkan comes with the app on macOS (or from Homebrew),
+    // tell Qt and the graphics plugin which library to use
+    Utilities::SelectMacVulkanLibrary();
+
+    // macOS offers everything newer than OpenGL 2.1 only as a core profile,
+    // and contexts can only share with contexts of the same profile, so
+    // every context (including Qt's own) has to be a core profile one
+    QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+    format.setSwapInterval(0);
+    format.setMajorVersion(4);
+    format.setMinorVersion(1);
+    format.setProfile(QSurfaceFormat::CoreProfile);
+    format.setRenderableType(QSurfaceFormat::OpenGL);
+    QSurfaceFormat::setDefaultFormat(format);
+#elif !defined(_WIN32) // Linux
     // on Linux, wayland works only on some compositors,
     // it works on KDE plasma and sway (on 2023-07-26),
     // but i.e doesn't work on GNOME wayland or labwc,
@@ -482,7 +500,7 @@ int main(int argc, char **argv)
 
         CoreAddCallbackMessage(CoreDebugMessageType::Info,
                 "Initializing on " + QGuiApplication::platformName().toStdString());
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
         if (!gpuSelectMessage.empty())
         {
             CoreAddCallbackMessage(CoreDebugMessageType::Info, gpuSelectMessage);

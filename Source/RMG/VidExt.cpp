@@ -144,6 +144,8 @@ static std::string VidExt_OglContextAdvice(void)
 #ifdef _WIN32
     return " Update your graphics driver. If this PC has two graphics cards, open Windows Settings > System > "
            "Display > Graphics, add RMG-K.exe, and try the other GPU (\"Power saving\" or \"High performance\").";
+#elif defined(__APPLE__)
+    return "";
 #else
     return " Update your graphics driver.";
 #endif
@@ -175,7 +177,7 @@ static bool VidExt_OglSetup(void)
         return false;
     }
 
-    if (!(*l_OGLWidget)->GetContext()->makeCurrent((*l_OGLWidget)))
+    if (!(*l_OGLWidget)->MakeCurrent())
     {
         VidExt_OglSetupFailed("Couldn't make the OpenGL context current." + VidExt_OglContextAdvice());
         return false;
@@ -223,7 +225,12 @@ static m64p_error VidExt_InitWithRenderMode(m64p_render_mode RenderMode)
         l_SurfaceFormat.setOption(QSurfaceFormat::DeprecatedFunctions, 1);
         l_SurfaceFormat.setDepthBufferSize(24);
         l_SurfaceFormat.setStencilBufferSize(8);
+#ifdef __APPLE__
+        // macOS only offers OpenGL 3.2 and newer as a core profile
+        l_SurfaceFormat.setProfile(QSurfaceFormat::CoreProfile);
+#else
         l_SurfaceFormat.setProfile(QSurfaceFormat::CompatibilityProfile);
+#endif // __APPLE__
         l_SurfaceFormat.setSwapInterval(0);
         if (l_SurfaceFormat.renderableType() != QSurfaceFormat::OpenGLES)
         {
@@ -505,14 +512,12 @@ static m64p_error VidExt_GLSwapBuf(void)
     const auto swapBegin =
         std::chrono::steady_clock::now();
 
-    (*l_OGLWidget)->GetContext()->swapBuffers(
-        (*l_OGLWidget));
+    (*l_OGLWidget)->SwapBuffers();
 
     const auto swapEnd =
         std::chrono::steady_clock::now();
 
-    (*l_OGLWidget)->GetContext()->makeCurrent(
-        (*l_OGLWidget));
+    (*l_OGLWidget)->MakeCurrent();
 
     const auto makeCurrentEnd =
         std::chrono::steady_clock::now();
@@ -593,22 +598,47 @@ static m64p_error VidExt_VK_GetSurface(void** Surface, void* Instance)
         return M64ERR_UNSUPPORTED;
     }
 
-    // use VkInstance from plugin
-    // when we don't have a VkInstance yet
-    if (l_VulkanInstance.vkInstance() == VK_NULL_HANDLE)
+    bool instanceCreated = true;
+    VkSurfaceKHR vulkanSurface = VK_NULL_HANDLE;
+    const auto getSurface = [&instanceCreated, &vulkanSurface, Instance]()
     {
-        l_VulkanInstance.setVkInstance((VkInstance)Instance);
-        if (!l_VulkanInstance.create())
+        // use VkInstance from plugin
+        // when we don't have a VkInstance yet
+        if (l_VulkanInstance.vkInstance() == VK_NULL_HANDLE)
         {
-            CoreAddCallbackMessage(CoreDebugMessageType::Error, "Failed to create vulkan instance");
-            return M64ERR_SYSTEM_FAIL;
+            l_VulkanInstance.setVkInstance((VkInstance)Instance);
+            if (!l_VulkanInstance.create())
+            {
+                instanceCreated = false;
+                return;
+            }
+            (*l_VulkanWidget)->setVulkanInstance(&l_VulkanInstance);
+            VidExt_ReportVulkanInfo();
         }
-        (*l_VulkanWidget)->setVulkanInstance(&l_VulkanInstance);
-        VidExt_ReportVulkanInfo();
+
+        // attempt to retrieve vulkan surface for window
+        vulkanSurface = QVulkanInstance::surfaceForWindow((*l_VulkanWidget));
+    };
+
+#ifdef __APPLE__
+    // creating the surface touches the window's view and
+    // layer, which macOS only allows on the main thread
+    if (QThread::currentThread() != (*l_VulkanWidget)->thread())
+    {
+        QMetaObject::invokeMethod((*l_VulkanWidget), getSurface, Qt::BlockingQueuedConnection);
+    }
+    else
+#endif // __APPLE__
+    {
+        getSurface();
     }
 
-    // attempt to retrieve vulkan surface for window
-    VkSurfaceKHR vulkanSurface = QVulkanInstance::surfaceForWindow((*l_VulkanWidget));
+    if (!instanceCreated)
+    {
+        CoreAddCallbackMessage(CoreDebugMessageType::Error, "Failed to create vulkan instance");
+        return M64ERR_SYSTEM_FAIL;
+    }
+
     if (vulkanSurface == VK_NULL_HANDLE)
     {
         CoreAddCallbackMessage(CoreDebugMessageType::Error, "Failed to retrieve vulkan surface for window");
@@ -632,8 +662,10 @@ static m64p_error VidExt_VK_GetInstanceExtensions(const char** Extensions[], uin
     // only add surface extensions
     for (int i = 0; i < l_VulkanExtensions.size(); i++)
     {
-        if (l_VulkanExtensions[i].name.startsWith("VK_KHR_") &&
-            l_VulkanExtensions[i].name.endsWith("surface"))
+        if ((l_VulkanExtensions[i].name.startsWith("VK_KHR_") &&
+             l_VulkanExtensions[i].name.endsWith("surface")) ||
+            // the one Qt uses on macOS
+            l_VulkanExtensions[i].name == "VK_EXT_metal_surface")
         {
             l_VulkanExtensionList.append(l_VulkanExtensions[i].name.data());
         }

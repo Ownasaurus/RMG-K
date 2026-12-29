@@ -7,9 +7,9 @@ set(CMAKE_AUTOUIC ON)
 
 find_package(Qt6 6.2 COMPONENTS Gui Widgets Core Svg LinguistTools REQUIRED)
 
-if (NOT WIN32)
+if (NOT WIN32 AND NOT APPLE)
     find_package(Qt6 REQUIRED COMPONENTS DBus)
-endif(NOT WIN32)
+endif(NOT WIN32 AND NOT APPLE)
 
 if (PORTABLE_INSTALL)
     add_definitions(-DPORTABLE_INSTALL)
@@ -50,7 +50,7 @@ endif()
 
 # hidapi for raphnet adapter input test dialog
 find_package(PkgConfig REQUIRED)
-if (WIN32)
+if (WIN32 OR APPLE)
     pkg_check_modules(HIDAPI REQUIRED hidapi)
 else()
     pkg_check_modules(HIDAPI REQUIRED hidapi-hidraw)
@@ -107,6 +107,7 @@ set(RMG_SOURCES
     Utilities/QtMessageBox.cpp
     Utilities/Translation.cpp
     Utilities/GpuSelect.cpp
+    Utilities/MacVulkan.cpp
     OnScreenDisplay.cpp
     Callbacks.cpp
     VidExt.cpp
@@ -213,9 +214,15 @@ target_link_libraries(RMG
 
 # needed for dynamically linked RMG-Core
 if (PORTABLE_INSTALL)
-    set_target_properties(RMG PROPERTIES
-        INSTALL_RPATH "$ORIGIN"
-    )
+    if (APPLE)
+        set_target_properties(RMG PROPERTIES
+            INSTALL_RPATH "@executable_path"
+        )
+    else()
+        set_target_properties(RMG PROPERTIES
+            INSTALL_RPATH "$ORIGIN"
+        )
+    endif()
 endif(PORTABLE_INSTALL)
 
 target_include_directories(RMG PRIVATE
@@ -278,10 +285,21 @@ if (WIN32)
     target_link_libraries(RMG opengl32 gdi32 user32 dwrite)
 endif(WIN32)
 
-if (NOT WIN32)
+if (APPLE)
+    # Qt only declares QVulkanInstance when it finds <vulkan/vulkan.h>
+    find_path(VULKAN_HEADERS_INCLUDE_DIR vulkan/vulkan.h REQUIRED)
+    target_include_directories(RMG PRIVATE ${VULKAN_HEADERS_INCLUDE_DIR})
+    target_link_libraries(RMG
+        "-framework CoreFoundation"
+        "-framework CoreText"
+        "-framework Foundation"
+        "-framework IOKit"
+        "-framework OpenGL"
+    )
+elseif (NOT WIN32)
     find_package(Fontconfig REQUIRED)
     target_link_libraries(RMG Qt6::DBus Fontconfig::Fontconfig)
-endif(NOT WIN32)
+endif()
 
 if (UPDATER)
     target_link_libraries(RMG Qt6::Network)

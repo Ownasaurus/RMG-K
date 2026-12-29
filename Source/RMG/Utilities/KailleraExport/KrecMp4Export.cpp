@@ -21,6 +21,7 @@
 #include <RMG-Core/Error.hpp>
 #include <RMG-Core/GameOptions.hpp>
 #include <RMG-Core/GameFixes.hpp>
+#include <RMG-Core/LibraryExtension.hpp>
 #include <RMG-Core/NetplaySave.hpp>
 #include <RMG-Core/NetplayControllers.hpp>
 #include <RMG-Core/RomSettings.hpp>
@@ -151,6 +152,15 @@ static std::filesystem::path resolveFfmpegPath(const QCommandLineParser& parser)
         return std::filesystem::path(foundExecutable.toStdString());
     }
 
+#ifdef __APPLE__
+    // apps started from Finder don't get the shell's PATH
+    const QString homebrewExecutable = QStandardPaths::findExecutable("ffmpeg", {"/opt/homebrew/bin", "/usr/local/bin"});
+    if (!homebrewExecutable.isEmpty())
+    {
+        return std::filesystem::path(homebrewExecutable.toStdString());
+    }
+#endif
+
 #ifdef _WIN32
     const QString foundExecutableExe = QStandardPaths::findExecutable("ffmpeg.exe");
     if (!foundExecutableExe.isEmpty())
@@ -214,6 +224,8 @@ static bool parseOptions(const QCommandLineParser& parser,
         {
 #ifdef _WIN32
             *errorMessage = "FFmpeg was not found. Install FFmpeg or place ffmpeg.exe next to RMG-K.exe.";
+#elif defined(__APPLE__)
+            *errorMessage = "ffmpeg was not found. Install it with Homebrew: brew install ffmpeg";
 #else
             *errorMessage = "ffmpeg was not found. Install ffmpeg in your distribution packages.";
 #endif
@@ -294,11 +306,10 @@ static bool runReplayExport(const ReplayExportOptions& options, std::string* err
 
 #ifdef _WIN32
     const std::string coreLibFileName = "mupen64plus";
-    const std::string fileExt = ".dll";
 #else
     const std::string coreLibFileName = "libmupen64plus";
-    const std::string fileExt = ".so";
 #endif
+    const std::string fileExt = CORE_LIBRARY_EXT_STR;
 
     const std::filesystem::path corePath = CoreGetCoreDirectory() / (coreLibFileName + fileExt);
     const std::filesystem::path inputPluginPath = getPluginPath("Input", ("RMG-Input" + fileExt).c_str());

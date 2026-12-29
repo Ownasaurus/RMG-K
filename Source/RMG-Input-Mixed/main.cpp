@@ -38,11 +38,8 @@ enum Type
 };
 
 const char* const kTypeNames[TypeCount] = {"USB/keyboard", "raphnet", "GameCube"};
-#ifdef _WIN32
-const char* const kFiles[TypeCount] = {"RMG-Input.dll", "mupen64plus-input-raphnetraw.dll", "RMG-Input-GCA.dll"};
-#else
-const char* const kFiles[TypeCount] = {"RMG-Input.so", "mupen64plus-input-raphnetraw.so", "RMG-Input-GCA.so"};
-#endif
+const char* const kFiles[TypeCount] = {"RMG-Input" CORE_LIBRARY_EXT_STR, "mupen64plus-input-raphnetraw" CORE_LIBRARY_EXT_STR,
+                                       "RMG-Input-GCA" CORE_LIBRARY_EXT_STR};
 
 using PadSample = void (*)(std::uint64_t, std::uint32_t);
 using ArmPadSamples = void (CALL*)(int, std::uint64_t, PadSample);
