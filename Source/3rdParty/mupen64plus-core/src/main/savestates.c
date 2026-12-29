@@ -1208,7 +1208,7 @@ static int savestates_load_m64p(struct device* dev, char *filepath)
      * discarded timeline, including for this machine's own rollback buffers.
      * Invalidation also rebuilds dynarec address mappings from the restored TLB. */
     int invalidate_cached_code = 1;
-#if defined(NEW_DYNAREC) && NEW_DYNAREC == NEW_DYNAREC_X64 && !defined(M64P_BIG_ENDIAN)
+#ifdef NEW_DYNAREC_ROLLBACK_KEEP_CODE
     /* Compiled code depends on RAM, on the TLB that maps it and on using_tlb
      * (whether code is compiled with TLB lookups). When the TLB entries are
      * identical across the load (so the lookup tables were kept) and using_tlb

@@ -16,6 +16,10 @@ if(WIN32)
     set(SO_EXT "dll")
     set(GCA_LIB "mupen64plus_input_gca.${SO_EXT}")
     set(CORE_FILE "mupen64plus.dll")
+elseif(APPLE)
+    set(SO_EXT "dylib")
+    set(GCA_LIB "libmupen64plus_input_gca.${SO_EXT}")
+    set(CORE_FILE "libmupen64plus.dylib")
 else(WIN32)
     set(SO_EXT "so")
     set(GCA_LIB "libmupen64plus_input_gca.${SO_EXT}")
@@ -25,6 +29,16 @@ endif(WIN32)
 set(BASE_CMAKE_CONFIGURE_ARGS -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} 
     -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
     -DCMAKE_C_FLAGS=${CMAKE_C_FLAGS} -DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS})
+if (APPLE)
+    # so that the external projects find Homebrew's Qt and libraries. The
+    # makefiles don't use CMake: they get the architecture and the SDK from
+    # the compiler, and the libraries from pkg-config.
+    string(REPLACE ";" "$<SEMICOLON>" EXTERNAL_PREFIX_PATH "${CMAKE_PREFIX_PATH}")
+    list(APPEND BASE_CMAKE_CONFIGURE_ARGS "-DCMAKE_PREFIX_PATH=${EXTERNAL_PREFIX_PATH}")
+    if (CMAKE_OSX_DEPLOYMENT_TARGET)
+        list(APPEND BASE_CMAKE_CONFIGURE_ARGS -DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET})
+    endif()
+endif()
 if (USE_CCACHE)
     set(CMAKE_CONFIGURE_ARGS ${BASE_CMAKE_CONFIGURE_ARGS} -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache)
     set(MAKE_CC_COMPILER "ccache ${CMAKE_C_COMPILER}")

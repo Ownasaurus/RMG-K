@@ -32,6 +32,14 @@
 #define NEW_DYNAREC_ARM 3
 #define NEW_DYNAREC_ARM64 4
 
+/* The 64-bit recompilers can keep compiled code across a rollback load, by
+ * checking it against the restored RAM instead of dropping all of it. */
+#if defined(NEW_DYNAREC) && !defined(RECOMP_DBG) && !defined(M64P_BIG_ENDIAN)
+#if (NEW_DYNAREC == NEW_DYNAREC_X64) || (NEW_DYNAREC == NEW_DYNAREC_ARM64)
+#define NEW_DYNAREC_ROLLBACK_KEEP_CODE
+#endif
+#endif
+
 #define WRITE_PROTECT ((uintptr_t)1<<((sizeof(uintptr_t)<<3)-2))
 
 struct r4300_core;
@@ -110,7 +118,7 @@ extern unsigned int stop_after_jal;
 extern unsigned int using_tlb;
 
 void invalidate_cached_code_new_dynarec(struct r4300_core* r4300, uint32_t address, size_t size);
-#if NEW_DYNAREC == NEW_DYNAREC_X64
+#ifdef NEW_DYNAREC_ROLLBACK_KEEP_CODE
 /* changed_rdram_pages has a bit for each 4 KiB RDRAM page the restore changed,
  * or is NULL when that isn't known. */
 void new_dynarec_rollback_invalidate_changed_code(const uint64_t* changed_rdram_pages);
