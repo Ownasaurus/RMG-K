@@ -1,0 +1,133 @@
+name: RMG macOS
+
+# Separate from build.yml until the macOS version has been tested on real
+# hardware, so that a broken macOS build can't hold up a release
+on:
+  push:
+    branches: ['macos', 'macos-**']
+    paths-ignore: ['**.md', '**.html']
+  # Only offered by GitHub once this file is on the default branch
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    # Apple Silicon. Homebrew's libraries only run on the macOS version of the
+    # runner and newer, so this is also the oldest version RMG-K.app supports
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      # The app is only signed and notarized when the repository has these
+      # secrets. Without them it gets an ad-hoc signature, which is
+      # fine for testing
+      HAS_SIGNING: ${{ secrets.MACOS_CERTIFICATE != '' }}
+      HAS_NOTARIZATION: ${{ secrets.MACOS_CERTIFICATE != '' && secrets.APPLE_ID != '' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: macos-arm64-Release
+      - name: Install Packages
+        run: |
+          brew install cmake pkgconf \
+            qtbase qtsvg qttools qttranslations qtwebsockets \
+            sdl3 libusb hidapi libsamplerate speexdsp minizip freetype libpng \
+            molten-vk vulkan-headers librsvg
+      - name: Prepare Environment
+        run: |
+          echo "GIT_REVISION=$(git describe --tags --always --match "v*")" >> "$GITHUB_ENV"
+          echo "MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | cut -d. -f1).0" >> "$GITHUB_ENV"
+      - name: Build RMG
+        run: |
+          ./Source/Script/Build.sh Release
+          find Bin/Release -type f -not -path '*/Cheats/*' | sort
+      - name: Import signing certificate
+        if: env.HAS_SIGNING == 'true'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
+        run: |
+          keychain="$RUNNER_TEMP/build.keychain-db"
+          keychain_pwd="$(openssl rand -base64 24)"
+
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$keychain_pwd" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_pwd" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+                   -P "$MACOS_CERTIFICATE_PWD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pwd" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          rm -f "$RUNNER_TEMP/certificate.p12"
+
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
+          if [ -z "$identity" ]
+          then
+              echo "error: no 'Developer ID Application' identity found in the certificate"
+              exit 1
+          fi
+          echo "CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+      - name: Create app bundle
+        run: CREATE_DMG=1 RMG_VERSION="$GIT_REVISION" bash ./Package/macOS/Create.sh Bin/Release Build/macOS
+      # The runner has a window server, so the app can really start here:
+      # that covers the libraries in the bundle, RMG-Core and the plugins.
+      # It can't tell whether games run, there's no ROM
+      - name: Start the app
+        run: |
+          app="$PWD/Build/macOS/RMG-K.app/Contents/MacOS/RMG-K"
+          mkdir -p smoke-test
+          "$app" --version
+
+          "$app" --debug-messages > smoke-test/log.txt 2>&1 &
+          pid=$!
+          sleep 20
+          screencapture -x smoke-test/screen.png || true
+          status=0
+          kill -0 "$pid" || { echo "error: RMG-K stopped by itself"; status=1; }
+          kill "$pid" 2> /dev/null || true
+          test -f "$HOME/Library/Application Support/RMG-K/Config/mupen64plus.cfg" || { echo "error: no settings file"; status=1; }
+          cat smoke-test/log.txt
+          exit $status
+      - name: Notarize
+        if: env.HAS_NOTARIZATION == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          dmg="$(ls Build/macOS/*.dmg)"
+          xcrun notarytool submit "$dmg" \
+                --apple-id "$APPLE_ID" \
+                --team-id "$APPLE_TEAM_ID" \
+                --password "$APPLE_APP_PASSWORD" \
+                --wait
+          xcrun stapler staple "$dmg"
+      - name: Upload RMG (macOS)
+        uses: actions/upload-artifact@v6
+        with:
+          name: RMG-K-macOS-arm64-${{ env.GIT_REVISION }}
+          path: Build/macOS/*.dmg
+      - name: Upload smoke test
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: smoke-test-macos-arm64
+          path: smoke-test
+          if-no-files-found: ignore
+      - name: Upload crash reports
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: crash-reports-macos-arm64
+          path: ~/Library/Logs/DiagnosticReports
+          if-no-files-found: ignore

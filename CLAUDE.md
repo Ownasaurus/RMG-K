@@ -57,6 +57,16 @@ pacman -S --needed make mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-gcc mi
 
 Executables are found in `Bin/Release` after building.
 
+### macOS (Apple Silicon, experimental)
+
+```bash
+brew install cmake pkgconf qtbase qtsvg qttools qttranslations qtwebsockets sdl3 libusb hidapi libsamplerate speexdsp minizip freetype libpng molten-vk vulkan-headers librsvg
+./Source/Script/Build.sh Release
+bash ./Package/macOS/Create.sh
+```
+
+`RMG-K.app` is found in `Build/macOS` after packaging. See `docs/macos-support.md` for the plan, the status and what still needs testing on a Mac.
+
 ### CMake Build Options
 
 Configure via `-D` flags in CMake command:

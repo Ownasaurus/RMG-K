@@ -129,6 +129,18 @@ pacman -S --needed make mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-gcc mi
 When it's done building, executables can be found in `Bin/Release`
 
 
+#### macOS (experimental)
+Apple Silicon and macOS 15 or newer. Not tested on real hardware yet, see [docs/macos-support.md](docs/macos-support.md).
+* Install the Xcode command line tools (`xcode-select --install`) and [Homebrew](https://brew.sh/)
+```bash
+brew install cmake pkgconf qtbase qtsvg qttools qttranslations qtwebsockets sdl3 libusb hidapi libsamplerate speexdsp minizip freetype libpng molten-vk vulkan-headers librsvg
+./Source/Script/Build.sh Release
+bash ./Package/macOS/Create.sh
+```
+
+When it's done, `RMG-K.app` can be found in `Build/macOS`
+
+
 ## License
 
 Rosalie's Mupen GUI is licensed under the [GNU General Public License v3.0](https://www.gnu.org/licenses/gpl-3.0.en.html).
