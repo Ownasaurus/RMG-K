@@ -1981,6 +1981,21 @@ void new_frame(void)
     }
 }
 
+/* RMG-K: called with 1 before the emulation thread waits for the next frame,
+ * and with 0 after it. NULL clears it. */
+static void (*l_FrameWaitCallback)(int waiting) = NULL;
+
+EXPORT void CALL set_frame_wait_callback(void (*callback)(int waiting))
+{
+    l_FrameWaitCallback = callback;
+}
+
+static void frame_wait(int waiting)
+{
+    if (l_FrameWaitCallback != NULL)
+        l_FrameWaitCallback(waiting);
+}
+
 static void apply_speed_limiter(void)
 {
     static unsigned long totalVIs = 0;
@@ -2181,7 +2196,9 @@ static void apply_speed_limiter(void)
                 delayBeginUs = rmgk_pacing_now_us();
             }
 
+            frame_wait(1);
             SDL_Delay(requestedDelayMs);
+            frame_wait(0);
 
             if (l_RmgkPacingEnabled)
             {
@@ -2248,7 +2265,9 @@ static void pause_loop(void)
         VidExt_GL_SwapBuffers();
         while(g_rom_pause)
         {
+            frame_wait(1);
             SDL_Delay(10);
+            frame_wait(0);
             main_check_inputs();
         }
     }

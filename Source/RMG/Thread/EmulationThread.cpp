@@ -15,6 +15,7 @@
 #ifdef _WIN32
 #include <Windows.h>
 #elif defined(__APPLE__)
+#include <RMG-Core/MacFrameDeadline.hpp>
 #include <CoreFoundation/CoreFoundation.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
@@ -192,6 +193,7 @@ void EmulationThread::run(void)
 #elif defined(__APPLE__)
     void* pool = objc_autoreleasePoolPush();
     id activity = beginGameActivity();
+    CoreMacFrameDeadlineStart();
 #endif
 
     emit this->on_Emulation_Started();
@@ -205,6 +207,7 @@ void EmulationThread::run(void)
         setNetplayScheduling(false);
     }
 #elif defined(__APPLE__)
+    CoreMacFrameDeadlineStop();
     endGameActivity(activity);
     objc_autoreleasePoolPop(pool);
 #endif

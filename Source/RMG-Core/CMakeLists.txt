@@ -93,6 +93,10 @@ if (PORTABLE_INSTALL)
     add_definitions(-DPORTABLE_INSTALL)
 endif(PORTABLE_INSTALL)
 
+if (APPLE)
+    list(APPEND RMG_CORE_SOURCES MacFrameDeadline.cpp)
+endif(APPLE)
+
 add_library(RMG-Core SHARED ${RMG_CORE_SOURCES})
 
 if(TARGET GekkoNet)
@@ -107,6 +111,8 @@ endif(UNIX)
 if(APPLE)
     # not a part of the C library on macOS
     target_link_libraries(RMG-Core PRIVATE iconv)
+    # AudioWorkIntervalCreate, see MacFrameDeadline.cpp
+    target_link_libraries(RMG-Core PRIVATE "-framework AudioToolbox")
 endif(APPLE)
 
 if(WIN32)

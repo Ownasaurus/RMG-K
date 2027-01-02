@@ -20,6 +20,8 @@
 
 #elif defined(__APPLE__)
 
+#include "MacFrameDeadline.hpp"
+
 #include <mach/mach_time.h>
 
 #elif defined(__linux__)
@@ -356,9 +358,14 @@ inline void PreciseWaitFor(
     const std::uint64_t kernelDeadline =
         deadline - detail::MicrosecondsToMachTicks(tailUs);
 
-    while (mach_absolute_time() < kernelDeadline)
+    if (mach_absolute_time() < kernelDeadline)
     {
-        mach_wait_until(kernelDeadline);
+        CoreMacFrameDeadlineSetWaiting(true);
+        while (mach_absolute_time() < kernelDeadline)
+        {
+            mach_wait_until(kernelDeadline);
+        }
+        CoreMacFrameDeadlineSetWaiting(false);
     }
 
     while (mach_absolute_time() < deadline)
