@@ -32,7 +32,8 @@ class OGLWidget : public QWindow
     ~OGLWidget(void);
 
     // recreates the context and moves it to thread; when the context can't
-    // be created, retryFormat (if given) is tried once
+    // be created, retryFormat (if given) is tried once. On the emulation
+    // thread (giving it back after a game) it's only moved, except on Windows
     void MoveContextToThread(QThread* thread, const QSurfaceFormat* retryFormat = nullptr);
     QOpenGLContext* GetContext();
 

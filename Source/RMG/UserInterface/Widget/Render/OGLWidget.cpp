@@ -101,6 +101,23 @@ void OGLWidget::MoveContextToThread(QThread* thread, const QSurfaceFormat* retry
 {
     QOpenGLContext* context = this->GetContext();
     context->doneCurrent();
+#ifndef _WIN32
+    // The emulation thread gives the context back after a game, and then the
+    // widget is deleted with it, so it doesn't need a new one. Creating it here
+    // could also crash: Qt (on macOS, and on X11) looks at the context's screen
+    // for it, and it tells the context that a screen is gone with a queued
+    // signal, which the emulation thread never handles. So after a monitor was
+    // unplugged or a remote desktop disconnected during the game, that screen
+    // is a deleted object.
+    if (QThread::currentThread() != QGuiApplication::instance()->thread())
+    {
+#ifdef __APPLE__
+        CGLSetCurrentContext(nullptr); // MakeCurrent() made it current without Qt
+#endif // __APPLE__
+        context->moveToThread(thread);
+        return;
+    }
+#endif // _WIN32
     if (!context->create() && retryFormat != nullptr)
     {
         // The context asks for the default format (no profile). Before giving
@@ -115,7 +132,7 @@ void OGLWidget::MoveContextToThread(QThread* thread, const QSurfaceFormat* retry
     // attach the context to this window while on the main thread: Qt does that
     // the first time the context is made current on a window (see above)
     this->nativeSwapInterval = -1;
-    if (QThread::currentThread() == QGuiApplication::instance()->thread() && context->isValid())
+    if (context->isValid())
     {
         if (this->handle() == nullptr)
         {
