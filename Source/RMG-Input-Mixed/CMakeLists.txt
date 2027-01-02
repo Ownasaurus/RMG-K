@@ -2,6 +2,10 @@
 # RMG-Input-Mixed CMakeLists.txt
 #
 
+# Qt isn't used here, so nothing else raises the
+# standard above the default of the compiler
+set(CMAKE_CXX_STANDARD 20)
+
 # disable lib prefix
 set(CMAKE_SHARED_LIBRARY_PREFIX "")
 
