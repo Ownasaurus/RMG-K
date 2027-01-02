@@ -260,6 +260,8 @@ Bin/Release/          # Build output (portable mode)
 
 **Kaillera is Windows-Only**: Netplay code in `Kaillera.cpp` only compiles on Windows. Guarded by `#ifdef _WIN32` and CMake option `NETPLAY`.
 
+**Rollback players are kept up to date**: We enforce updates to play on the rollback server: it turns away clients older than its minimum version (`version_mismatch` in `RollbackLobbyDialog.cpp`). Don't raise people running different versions as a concern for rollback netplay, and don't avoid a change because it would desync with older builds. This doesn't cover Kaillera, which only warns about a mismatch.
+
 **Portable vs System Install**:
 - Portable: All files in `Bin/Release/`, plugins in subdirectories
 - System: Standard Linux paths (`/usr/lib/RMG`, `/usr/share/RMG`)
