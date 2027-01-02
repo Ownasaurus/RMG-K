@@ -273,7 +273,6 @@ static void ensure_dynarec_cache_alignment(void)
 #define STOREDL_STUB 20
 #define STOREDR_STUB 21
 #define INVCODE_STUB 22
-#define FPNAN_STUB 23
 
 /* branch codes */
 #define TAKEN 1
@@ -7523,6 +7522,9 @@ static void storelr_assemble(int i,struct regstat *i_regs)
       // Restore ram offset if allocated
       map=get_reg(i_regs->regmap,ROREG);
       if(map>=0) emit_loadreg(ROREG,map);
+      // addr was made the host address above, in the register that has just
+      // been given back. The check for compiled code needs the guest address.
+      addr=real_addr;
       #endif
       #ifdef DESTRUCTIVE_SHIFT
       // The x86 shift operation is 'destructive'; it overwrites the
@@ -13017,10 +13019,6 @@ static int new_recompile_block_impl(int addr)
         do_invstub(i);break;
       case FP_STUB:
         do_cop1stub(i);break;
-#if NEW_DYNAREC == NEW_DYNAREC_ARM64
-      case FPNAN_STUB:
-        do_fpnanstub(i);break;
-#endif
     }
   }
 

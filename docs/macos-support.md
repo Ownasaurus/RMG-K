@@ -146,14 +146,19 @@ N64 programs found places where they differed. The ones on the arm64 side are
 fixed: division by zero, NaN and out-of-range float conversions, and sign
 extension of some 32-bit values.
 
+PCs do the game's floating point on the x87 unit, which rounds a `double` to 64
+bits first and then again to 53. That changes the last bit now and then, so
+arm64 calls `device/r4300/x87_compat.c`, which gives the x87's results, instead
+of using its own instructions. `Tests/X87Compat` compares it with a real x87 and
+only runs on x86-64. A change to what the x64 recompiler computes needs the same
+change on arm64. The core and plugins are also built without fused multiply-adds
+on arm64, because those round once where x64 rounds twice.
+
 These differences remain, and they are in the **x64** recompiler that all current
 players use:
 
 - A `MULT`, `MULTU`, `DIV`, `DIVU` or `DSUBU` in the delay slot of a
   branch-likely instruction can give a wrong result. arm64 is correct here.
-- `double` results are rounded twice on x64, which changed the last bit of 46
-  in 355,200 test results. arm64 rounds once, as the N64 does.
-- 160 results of operations on two NaNs differ in which NaN comes out.
 - `0x80000000 / -1`, and `DSLLV` with all three registers the same, crash on x64
   only.
 

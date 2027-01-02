@@ -148,6 +148,8 @@ OBJDIR = _obj$(POSTFIX)
 OPTFLAGS ?= -O3 -flto
 WARNFLAGS ?= -Wall
 CFLAGS += $(OPTFLAGS) $(WARNFLAGS) -ffast-math -fvisibility=hidden -I$(SRCDIR)
+# -ffast-math allows fused multiply-adds again, so repeat this flag after it
+CFLAGS += $(filter -ffp-contract=off,$(OPTFLAGS))
 LDFLAGS += $(SHARED)
 
 # Since we are building a shared library, we must compile with -fPIC on some architectures

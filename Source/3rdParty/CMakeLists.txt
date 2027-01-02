@@ -26,9 +26,21 @@ else(WIN32)
     set(CORE_FILE "libmupen64plus.so")
 endif(WIN32)
 
+# Netplay needs the same results on every machine. On arm64, compilers
+# fuse a multiply and an add into one instruction (one rounding instead
+# of two), which x86-64 builds don't, so the core and the plugins are
+# told not to.
+set(PLUGIN_C_FLAGS "${CMAKE_C_FLAGS}")
+set(PLUGIN_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64|ARM64)$")
+    set(NO_FP_CONTRACT ON)
+    set(PLUGIN_C_FLAGS "${PLUGIN_C_FLAGS} -ffp-contract=off")
+    set(PLUGIN_CXX_FLAGS "${PLUGIN_CXX_FLAGS} -ffp-contract=off")
+endif()
+
 set(BASE_CMAKE_CONFIGURE_ARGS -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} 
     -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
-    -DCMAKE_C_FLAGS=${CMAKE_C_FLAGS} -DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS})
+    -DCMAKE_C_FLAGS=${PLUGIN_C_FLAGS} -DCMAKE_CXX_FLAGS=${PLUGIN_CXX_FLAGS})
 if (APPLE)
     # so that the external projects find Homebrew's Qt and libraries. The
     # makefiles don't use CMake: they get the architecture and the SDK from
@@ -61,6 +73,10 @@ if ("${CMAKE_C_FLAGS}" STREQUAL "")
     set(MAKE_OPTFLAGS "-O3")
 else()
     set(MAKE_OPTFLAGS "${CMAKE_C_FLAGS}")
+endif()
+
+if (NO_FP_CONTRACT)
+    set(MAKE_OPTFLAGS "${MAKE_OPTFLAGS} -ffp-contract=off")
 endif()
 
 if ("${CMAKE_BUILD_TYPE}" STREQUAL "RelWithDebInfo")
