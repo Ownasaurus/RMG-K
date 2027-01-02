@@ -26,7 +26,6 @@
 
 #include "Dialog/UnifiedInputDialog.hpp"
 #ifdef NETPLAY
-#include "Dialog/Netplay/NetplaySessionDialog.hpp"
 #include "Dialog/Lobby/RollbackLobbyDialog.hpp"
 #include "KailleraSessionManager.hpp"
 #include "StreamViewer/StreamViewerProtocol.hpp"
@@ -163,6 +162,9 @@ class MainWindow : public QMainWindow, private Ui::MainWindow
     std::wstring ui_DisplayModeDevice;
     void restoreDisplayMode(void);
     bool applyExclusiveFullscreen(void);
+#else
+    bool ui_CompositorBypassed = false;
+    void updateCompositorBypass(void);
 #endif
     bool ui_NoSwitchToRomBrowser = false;
     bool ui_VidExtForceSetMode   = false;
@@ -224,7 +226,6 @@ class MainWindow : public QMainWindow, private Ui::MainWindow
     Dialog::ScriptingConsoleDialog* scriptingConsoleDialog = nullptr;
 #endif
 #ifdef NETPLAY
-    Dialog::NetplaySessionDialog* netplaySessionDialog = nullptr;
     Dialog::RollbackLobbyDialog* rollbackLobbyDialog = nullptr;
     KailleraSessionManager* kailleraSessionManager = nullptr;
     bool ui_AutoStartNetplayOnStartupPending = false;
@@ -361,7 +362,6 @@ class MainWindow : public QMainWindow, private Ui::MainWindow
 
     void initializeEmulationThread(void);
     void connectEmulationThreadSignals(void);
-    void launchEmulationThread(QString cartRom, QString address, int port, int player);
     void launchEmulationThread(QString cartRom, QString diskRom = "", bool refreshRomListAfterEmulation = false, int slot = -1, bool netplay = false, bool dragdrop = false);
     bool stopEmulationThread(void);
 
@@ -388,7 +388,6 @@ class MainWindow : public QMainWindow, private Ui::MainWindow
 #endif // UPDATER
 
 #ifdef NETPLAY
-    void showNetplaySessionDialog(QWebSocket* webSocket, QJsonObject json, QString sessionFile);
     QString findRomByName(QString gameName);
     void tryAutoStartNetplayOnStartup(void);
     void refreshKailleraRecordingStorageStatus(bool showStartupWarning);
@@ -473,11 +472,9 @@ class MainWindow : public QMainWindow, private Ui::MainWindow
 #endif
     void on_Action_View_Search(void);
 
-    void on_Action_Netplay_CreateSession(void);
     void on_Action_Netplay_BrowseSessions(void);
     void on_Action_Netplay_P2P(void);
     void on_Action_Netplay_LegacyServer(void);
-    void on_Action_Netplay_ViewSession(void);
     void on_Action_Rollback_Lobby(void);
 
 #ifdef NETPLAY
@@ -522,9 +519,6 @@ class MainWindow : public QMainWindow, private Ui::MainWindow
     void on_RomBrowser_EditGameSettings(QString file);
     void on_RomBrowser_EditGameInputSettings(QString file);
     void on_RomBrowser_Cheats(QString file);
-
-    void on_Netplay_PlayGame(QString file, QString address, int port, int player);
-    void on_NetplaySessionDialog_rejected(void);
 
   public slots:
 

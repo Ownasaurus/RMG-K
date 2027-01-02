@@ -7,7 +7,6 @@
  *  You should have received a copy of the GNU General Public License
  *  along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-#include "UserInterface/Dialog/Netplay/NetplayCommon.hpp"
 #include "UserInterface/Widget/KeybindButton.hpp"
 #include "Utilities/QtMessageBox.hpp"
 #include "OnScreenDisplay.hpp"
@@ -23,9 +22,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QApplication>
-#include <QRegularExpressionValidator>
 #include <QCryptographicHash>
-#include <QRegularExpression>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGroupBox>
@@ -59,6 +56,7 @@
 #include <RMG-Core/Directories.hpp>
 #include <RMG-Core/Emulation.hpp>
 #include <RMG-Core/Settings.hpp>
+#include <RMG-Core/Core.hpp>
 #include <RMG-Core/Error.hpp>
 #include <RMG-Core/Rom.hpp>
 #include <RMG-Core/Kaillera.hpp>
@@ -343,7 +341,6 @@ enum class SettingsDialogTab
     InterfaceRomBrowser = 2,
     InterfaceLog = 3,
     InterfaceOSD = 4,
-    InterfaceNetplay = 5,
     Hotkey     = 6,
     Core       = 7,
     Game       = 8,
@@ -550,11 +547,12 @@ SettingsDialog::SettingsDialog(QWidget *parent, QString file) : QDialog(parent)
     this->autoStartNetplayOnStartupCheckBox->setHidden(true);
 #endif // !NETPLAY
 
-#if !defined(_WIN32) || !defined(NETPLAY)
-    // Windows builds with netplay only; off its page, and so out of its search terms
-    this->enhancedFrameBufferCheckBox->setParent(this);
-    this->enhancedFrameBufferCheckBox->hide();
-#endif // !_WIN32 || !NETPLAY
+    if (!CoreEnhancedFrameBufferAvailable())
+    {
+        // off its page, and so out of its search terms
+        this->enhancedFrameBufferCheckBox->setParent(this);
+        this->enhancedFrameBufferCheckBox->hide();
+    }
 
 #ifdef _WIN32
     connect(this->exclusiveMonitorComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int)
@@ -565,11 +563,20 @@ SettingsDialog::SettingsDialog(QWidget *parent, QString file) : QDialog(parent)
     {
         this->populateExclusiveFullscreenModes();
     });
+    // see below
+    this->bypassCompositorCheckBox->setParent(this);
+    this->bypassCompositorCheckBox->hide();
 #else
     // takes it off its page, and so out of the page's search terms; without the
     // hide() it'd show with the dialog, in its top left corner
     this->exclusiveFullscreenSection->setParent(this);
     this->exclusiveFullscreenSection->hide();
+    this->lowLatencyDisplayCheckBox->setParent(this);
+    this->lowLatencyDisplayCheckBox->hide();
+#ifdef __APPLE__
+    this->bypassCompositorCheckBox->setParent(this);
+    this->bypassCompositorCheckBox->hide();
+#endif // __APPLE__
 #endif
     this->setupNavigation(rollbackTab, diagnosticsPage);
 }
@@ -872,7 +879,9 @@ void SettingsDialog::setupNavigation(QWidget* rollbackPage, QWidget* diagnostics
     page(everyday, SettingsDialogTab::InterfaceEmulation,
         combine({
 #ifdef _WIN32
-            {tr("Fullscreen"), exclusiveFullscreenSection},
+            {tr("Windowed"), lowLatencyDisplayCheckBox}, {tr("Fullscreen"), exclusiveFullscreenSection},
+#elif !defined(__APPLE__)
+            {tr("Fullscreen"), bypassCompositorCheckBox},
 #endif
             {tr("Theme"), appearanceSection}, {tr("On-Screen Display"), overlay}}),
         tr("Display"), {SettingsDialogTab::InterfaceOSD});
@@ -1630,9 +1639,6 @@ void SettingsDialog::restoreDefaults(int stackedWidgetIndex)
     case SettingsDialogTab::InterfaceOSD:
         this->loadDefaultInterfaceOSDSettings();
         break;
-    case SettingsDialogTab::InterfaceNetplay:
-        this->loadDefaultInterfaceNetplaySettings();
-        break;
     case SettingsDialogTab::Hotkey:
         this->loadDefaultHotkeySettings();
         break;
@@ -1698,9 +1704,6 @@ void SettingsDialog::loadSettings(int stackedWidgetIndex)
         break;
     case SettingsDialogTab::InterfaceOSD:
         this->loadInterfaceOSDSettings();
-        break;
-    case SettingsDialogTab::InterfaceNetplay:
-        this->loadInterfaceNetplaySettings();
         break;
     case SettingsDialogTab::Hotkey:
         this->loadHotkeySettings();
@@ -1937,6 +1940,8 @@ void SettingsDialog::loadInterfaceEmulationSettings(void)
     this->hideCursorCheckBox->setChecked(CoreSettingsGetBoolValue(SettingsID::GUI_HideCursorInEmulation));
     this->hideCursorFullscreenCheckBox->setChecked(CoreSettingsGetBoolValue(SettingsID::GUI_HideCursorInFullscreenEmulation));
     this->automaticFullscreenCheckbox->setChecked(CoreSettingsGetBoolValue(SettingsID::GUI_AutomaticFullscreen));
+    this->lowLatencyDisplayCheckBox->setChecked(CoreSettingsGetBoolValue(SettingsID::GUI_LowLatencyDisplay));
+    this->bypassCompositorCheckBox->setChecked(CoreSettingsGetBoolValue(SettingsID::GUI_BypassCompositor));
 #ifdef _WIN32
     {
         // set saved values into combobox data before populating so they get selected
@@ -2031,23 +2036,6 @@ void SettingsDialog::loadInterfaceOSDSettings(void)
     }
 
     this->updateOSDSettingsEnabledState();
-}
-
-void SettingsDialog::loadInterfaceNetplaySettings(void)
-{
-    // TODO: maybe add initialize functions for each tab?
-    static bool initialized = false;
-    if (!initialized)
-    { // set regexp for nickname
-        QRegularExpression re(NETPLAYCOMMON_NICKNAME_REGEX);
-        this->netplayNicknameLineEdit->setValidator(new QRegularExpressionValidator(re, this));
-        initialized = true;
-    }
-
-    this->netplayNicknameLineEdit->setText(QString::fromStdString(CoreSettingsGetStringValue(SettingsID::Netplay_Nickname)));
-    // Kaillera uses built-in server list, no need for custom URLs
-    // this->netplayServerUrlLineEdit->setText(QString::fromStdString(CoreSettingsGetStringValue(SettingsID::Netplay_ServerJsonUrl)));
-    // this->netplayDispatcherUrlLineEdit->setText(QString::fromStdString(CoreSettingsGetStringValue(SettingsID::Netplay_DispatcherUrl)));
 }
 
 void SettingsDialog::loadRollbackSettings(void)
@@ -2219,7 +2207,9 @@ void SettingsDialog::loadDefaultInterfaceEmulationSettings(void)
     this->selectAppearance(static_cast<int>(appearance), static_cast<int>(LobbyTheme::ColorScheme::Green));
     LobbyTheme::setColorScheme(LobbyTheme::ColorScheme::Green, false);
     AppTheme::setAppearance(appearance, false);
+    this->bypassCompositorCheckBox->setChecked(CoreSettingsGetDefaultBoolValue(SettingsID::GUI_BypassCompositor));
 #ifdef _WIN32
+    this->lowLatencyDisplayCheckBox->setChecked(CoreSettingsGetDefaultBoolValue(SettingsID::GUI_LowLatencyDisplay));
     this->exclusiveMonitorComboBox->setCurrentIndex(0);
     this->exclusiveResolutionComboBox->setCurrentIndex(0);
     this->exclusiveRefreshRateComboBox->setCurrentIndex(0);
@@ -2279,14 +2269,6 @@ void SettingsDialog::loadDefaultNetplayOverlaySettings(void)
     this->osdLiveReplayStatusCheckBox->setChecked(CoreSettingsGetDefaultBoolValue(SettingsID::GUI_OnScreenDisplayLiveReplayStatus));
 }
 
-void SettingsDialog::loadDefaultInterfaceNetplaySettings(void)
-{
-    this->netplayNicknameLineEdit->setText(QString::fromStdString(CoreSettingsGetDefaultStringValue(SettingsID::Netplay_Nickname)));
-    // Kaillera uses built-in server list, no need for custom URLs
-    // this->netplayServerUrlLineEdit->setText(QString::fromStdString(CoreSettingsGetDefaultStringValue(SettingsID::Netplay_ServerJsonUrl)));
-    // this->netplayDispatcherUrlLineEdit->setText(QString::fromStdString(CoreSettingsGetDefaultStringValue(SettingsID::Netplay_DispatcherUrl)));
-}
-
 void SettingsDialog::loadDefaultRollbackSettings(void)
 {
     this->autoStartNetplayOnStartupCheckBox->setChecked(CoreSettingsGetDefaultBoolValue(SettingsID::GUI_AutoStartNetplayOnStartup));
@@ -2333,7 +2315,6 @@ void SettingsDialog::saveSettings(void)
     this->saveInterfaceRomBrowserSettings();
     this->saveInterfaceLogSettings();
     this->saveInterfaceOSDSettings();
-    this->saveInterfaceNetplaySettings();
     this->saveRollbackSettings();
     CoreSettingsSave();
     // Camera smoothing only changes drawing on this PC: apply it to a running game now.
@@ -2538,6 +2519,8 @@ void SettingsDialog::saveInterfaceEmulationSettings(void)
     CoreSettingsSetValue(SettingsID::GUI_PauseEmulationOnFocusLoss, this->pauseEmulationOnFocusCheckbox->isChecked());
     CoreSettingsSetValue(SettingsID::GUI_ResumeEmulationOnFocus, this->resumeEmulationOnFocusCheckBox->isChecked());
     CoreSettingsSetValue(SettingsID::GUI_AutomaticFullscreen, this->automaticFullscreenCheckbox->isChecked());
+    CoreSettingsSetValue(SettingsID::GUI_LowLatencyDisplay, this->lowLatencyDisplayCheckBox->isChecked());
+    CoreSettingsSetValue(SettingsID::GUI_BypassCompositor, this->bypassCompositorCheckBox->isChecked());
 #ifdef _WIN32
     const QString monitor = this->exclusiveMonitorComboBox->currentData().toString();
     const QString resolution = this->exclusiveResolutionComboBox->currentData().toString();
@@ -2590,14 +2573,6 @@ void SettingsDialog::saveInterfaceOSDSettings(void)
                                                                                       this->currentTextColor.blue(),
                                                                                       this->currentTextColor.alpha()
                                                                                     }));
-}
-
-void SettingsDialog::saveInterfaceNetplaySettings(void)
-{
-    CoreSettingsSetValue(SettingsID::Netplay_Nickname, this->netplayNicknameLineEdit->text().toStdString());
-    // Kaillera uses built-in server list, no need for custom URLs
-    // CoreSettingsSetValue(SettingsID::Netplay_ServerJsonUrl, this->netplayServerUrlLineEdit->text().toStdString());
-    // CoreSettingsSetValue(SettingsID::Netplay_DispatcherUrl, this->netplayDispatcherUrlLineEdit->text().toStdString());
 }
 
 void SettingsDialog::saveRollbackSettings(void)

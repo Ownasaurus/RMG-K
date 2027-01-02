@@ -25,6 +25,16 @@
 #include <sys/types.h> // needed for u_int, u_char, etc
 #include <assert.h>
 
+#if defined(WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 #if defined(__APPLE__)
 #define MAP_ANONYMOUS MAP_ANON
 #endif
@@ -44,6 +54,7 @@
 #include "device/rcp/mi/mi_controller.h"
 #include "device/rcp/rsp/rsp_core.h"
 #include "main/fblock.h"
+#include "osal/pagefault.h"
 
 #if !defined(WIN32)
 #include <sys/mman.h>
@@ -101,6 +112,56 @@ void recomp_dbg_block(int addr);
 #else
 #define IS_EXCLUDED_REG(r) ((r)==EXCLUDE_REG)
 #endif
+
+#if ((1u << TARGET_SIZE_2) != NEW_DYNAREC_CACHE_SIZE)
+#error "NEW_DYNAREC_CACHE_SIZE must match TARGET_SIZE_2"
+#endif
+
+static size_t dynarec_host_page_size(void)
+{
+#if defined(WIN32)
+  SYSTEM_INFO sys_info;
+  GetSystemInfo(&sys_info);
+  size_t page_size = (size_t) sys_info.dwPageSize;
+#else
+  long result = sysconf(_SC_PAGESIZE);
+  size_t page_size = result > 0 ? (size_t) result : 0;
+#endif
+  return page_size != 0 ? page_size : 4096u;
+}
+
+static void* dynarec_align_cache_buffer(void* buffer, size_t buffer_size)
+{
+  const size_t cache_size = (size_t) NEW_DYNAREC_CACHE_SIZE;
+  const size_t page_size = dynarec_host_page_size();
+  const uintptr_t base = (uintptr_t) buffer;
+  const uintptr_t end = base + buffer_size;
+  uintptr_t aligned = ((base + page_size - 1) / page_size) * page_size;
+
+  if (aligned + cache_size > end) {
+    const uintptr_t max_start = end - cache_size;
+    const uintptr_t fallback = (max_start / page_size) * page_size;
+    if (fallback < base) {
+      DebugMessage(M64MSG_ERROR,
+          "Unable to align dynarec cache to host page size (%zu). "
+          "Execution may fail.", page_size);
+      return (void*) base;
+    }
+    aligned = fallback;
+  }
+
+  return (void*) aligned;
+}
+
+static void ensure_dynarec_cache_alignment(void)
+{
+  if (g_dev.r4300.extra_memory != NULL)
+    return;
+
+  g_dev.r4300.extra_memory = (unsigned char*)
+      dynarec_align_cache_buffer(g_dev.r4300.extra_memory_buffer,
+                                 sizeof(g_dev.r4300.extra_memory_buffer));
+}
 
 /* debug */
 #define ASSEM_DEBUG 0
@@ -4467,19 +4528,66 @@ static void wb_invalidate(signed char pre[],signed char entry[],uint64_t dirty,u
     }
   }
   // Move from one register to another (no writeback)
+  // The moves have to act as if they all happened at once: the destination of one
+  // can be the source of another, and must not be overwritten before it was read.
+  signed char held[HOST_REGS]; // what each host register holds at this point
+  signed char dest[HOST_REGS]; // the host register it still has to go to, or -1
+  int pending=0;
   for(hr=0;hr<HOST_REGS;hr++) {
+    held[hr]=pre[hr];
+    dest[hr]=-1;
     if(!IS_EXCLUDED_REG(hr)) {
       if(pre[hr]!=entry[hr]) {
         if(pre[hr]>=0&&(pre[hr]&63)<TEMPREG) {
           int nr;
           if((nr=get_reg(entry,pre[hr]))>=0) {
-            #ifdef NATIVE_64
-            if(pre[hr]>=INVCP) emit_mov64(hr,nr);
-            else
-            #endif
-            emit_mov(hr,nr);
+            dest[hr]=nr;
+            pending++;
           }
         }
+      }
+    }
+  }
+  while(pending>0) {
+    int moved=0;
+    for(hr=0;hr<HOST_REGS;hr++) {
+      int nr=dest[hr];
+      if(nr>=0&&dest[nr]<0) {
+        #ifdef NATIVE_64
+        if(held[hr]>=INVCP) emit_mov64(hr,nr);
+        else
+        #endif
+        emit_mov(hr,nr);
+        dest[hr]=-1;
+        pending--;
+        moved=1;
+      }
+    }
+    if(!moved) {
+      // Only registers that trade places are left. Exchange two of them.
+      int nr;
+      for(hr=0;dest[hr]<0;hr++);
+      nr=dest[hr];
+      #if NEW_DYNAREC == NEW_DYNAREC_X86
+      emit_xchg(hr,nr);
+      #elif NEW_DYNAREC == NEW_DYNAREC_X64
+      emit_xchg64(hr,nr);
+      #elif defined(NATIVE_64)
+      emit_mov64(hr,HOST_TEMPREG);
+      emit_mov64(nr,hr);
+      emit_mov64(HOST_TEMPREG,nr);
+      #else
+      emit_mov(hr,HOST_TEMPREG);
+      emit_mov(nr,hr);
+      emit_mov(HOST_TEMPREG,nr);
+      #endif
+      held[hr]=held[nr];
+      dest[hr]=dest[nr];
+      dest[nr]=-1;
+      pending--;
+      if(dest[hr]==hr) {
+        dest[hr]=-1;
+        pending--;
       }
     }
   }
@@ -9418,7 +9526,7 @@ static int lk_enabled(void)
   if (lk_on < 0) {
     const char *block = getenv("RMGK_FBLOCK");
     const char *split = getenv("RMGK_FBSPLIT");
-#ifdef _WIN32
+#ifdef OSAL_PAGEFAULT
     lk_on = block != NULL && block[0] == '1' && split != NULL && split[0] == '1';
 #else
     (void)block; (void)split;
@@ -9689,7 +9797,7 @@ int new_dynarec_lk_resolve(uintptr_t host, struct new_dynarec_lk_where *where)
   where->index = found ? (int)best : -1;
   where->pc = found ? b->start + best * 4 : b->start;
   where->ccadj = found ? b->ccadj[best] : 0;
-  where->ccreg = found ? b->ccreg[best] : 0;
+  where->ccreg = found && b->ccreg[best] ? HOST_CCREG : -1;
   return 1;
 }
 
@@ -9800,6 +9908,7 @@ void new_dynarec_lk_repatch(void)
 void new_dynarec_init(void)
 {
   DebugMessage(M64MSG_INFO, "Init new dynarec");
+  ensure_dynarec_cache_alignment();
 #if NEW_DYNAREC == NEW_DYNAREC_X64 && !defined(RECOMP_DBG)
   lk_reset();
   (void)lk_enabled();

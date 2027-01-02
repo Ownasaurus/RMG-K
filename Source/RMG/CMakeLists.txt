@@ -27,6 +27,10 @@ endif(RMGK_TEST_BUILD)
 if (UPDATER)
     find_package(Qt6 COMPONENTS Network REQUIRED)
     add_definitions(-DUPDATER)
+    if (RMGK_TEST_BUILD_NUMBER)
+        set_property(SOURCE UserInterface/MainWindow.cpp UserInterface/Dialog/Update/UpdateDialog.cpp
+            APPEND PROPERTY COMPILE_DEFINITIONS RMGK_TEST_BUILD_NUMBER=${RMGK_TEST_BUILD_NUMBER})
+    endif()
 endif(UPDATER)
 
 if (APPIMAGE_UPDATER)
@@ -54,6 +58,7 @@ if (WIN32 OR APPLE)
     pkg_check_modules(HIDAPI REQUIRED hidapi)
 else()
     pkg_check_modules(HIDAPI REQUIRED hidapi-hidraw)
+    pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb)
 endif()
 pkg_check_modules(LIBUSB1 REQUIRED libusb-1.0)
 
@@ -169,22 +174,6 @@ if (NETPLAY)
         UserInterface/Dialog/Lobby/NetplaySaveDialogs.cpp
         UserInterface/Dialog/Lobby/GameSettingsDialog.cpp
         UserInterface/Dialog/Lobby/StageListDialog.cpp
-        UserInterface/Dialog/Netplay/NetplayCommon.cpp
-        UserInterface/Dialog/Netplay/CreateNetplaySessionDialog.cpp
-        UserInterface/Dialog/Netplay/CreateNetplaySessionDialog.ui
-        UserInterface/Dialog/Netplay/NetplaySessionBrowserDialog.cpp
-        UserInterface/Dialog/Netplay/NetplaySessionBrowserDialog.ui
-        UserInterface/Dialog/Netplay/NetplaySessionDialog.cpp
-        UserInterface/Dialog/Netplay/NetplaySessionDialog.ui
-        UserInterface/Dialog/Netplay/NetplaySessionPasswordDialog.cpp
-        UserInterface/Dialog/Netplay/NetplaySessionPasswordDialog.ui
-        UserInterface/Widget/Netplay/NetplaySessionBrowserWidget.cpp
-        UserInterface/Widget/Netplay/NetplaySessionBrowserLoadingWidget.cpp
-        UserInterface/Widget/Netplay/NetplaySessionBrowserEmptyWidget.cpp
-        UserInterface/Widget/Netplay/NetplaySessionBrowserEmptyWidget.ui
-        UserInterface/Widget/Netplay/CreateNetplaySessionWidget.cpp
-        UserInterface/Widget/Netplay/CreateNetplaySessionEmptyWidget.cpp
-        UserInterface/Widget/Netplay/CreateNetplaySessionEmptyWidget.ui
         Utilities/KailleraExport/ChatOverlay.cpp
         Utilities/KailleraExport/KrecParser.cpp
         Utilities/KailleraExport/KrecMp4Export.cpp
@@ -195,6 +184,12 @@ if (NETPLAY)
         Utilities/KailleraExport/VidExtProxy.cpp
     )
 endif(NETPLAY)
+
+if (WIN32)
+    list(APPEND RMG_SOURCES DirectOutput.cpp)
+elseif(NOT APPLE)
+    list(APPEND RMG_SOURCES Utilities/CompositorBypass.cpp)
+endif()
 
 set_source_files_properties(${IMGUI_SOURCES} PROPERTIES GENERATED TRUE)
 list(APPEND RMG_SOURCES ${IMGUI_SOURCES})
@@ -282,7 +277,7 @@ install(FILES ${RMG_TRANSLATION_QM_FILES}
 )
 
 if (WIN32)
-    target_link_libraries(RMG opengl32 gdi32 user32 dwrite)
+    target_link_libraries(RMG opengl32 gdi32 user32 dwrite d3d11 d3dcompiler dxgi)
 endif(WIN32)
 
 if (APPLE)
@@ -298,7 +293,7 @@ if (APPLE)
     )
 elseif (NOT WIN32)
     find_package(Fontconfig REQUIRED)
-    target_link_libraries(RMG Qt6::DBus Fontconfig::Fontconfig)
+    target_link_libraries(RMG Qt6::DBus Fontconfig::Fontconfig PkgConfig::XCB)
 endif()
 
 if (UPDATER)

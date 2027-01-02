@@ -220,18 +220,6 @@
             <translation>画面表示（OSD）はOpenGLビデオプラグインでのみ動作します。</translation>
         </message>
         <message>
-            <source>Nickname</source>
-            <translation>ニックネーム</translation>
-        </message>
-        <message>
-            <source>Server list URL</source>
-            <translation>サーバー一覧URL</translation>
-        </message>
-        <message>
-            <source>Dispatcher URL</source>
-            <translation>ディスパッチャーURL</translation>
-        </message>
-        <message>
             <source>Start Combo</source>
             <translation>ROMと64DDディスクを開く</translation>
         </message>
@@ -708,6 +696,26 @@
             <translation>拡張フレームバッファ</translation>
         </message>
         <message>
+            <source>Windowed</source>
+            <translation>ウィンドウ表示</translation>
+        </message>
+        <message>
+            <source>Low-latency display (Intel graphics)</source>
+            <translation>低遅延表示 (Intelグラフィックス)</translation>
+        </message>
+        <message>
+            <source>Only for Intel graphics: finished pictures in a window don&apos;t wait for the Windows desktop, which means less input delay. Makes no difference in fullscreen or with other graphics cards. Applies from the next game start. Turn it off if a recording program shows a black picture.</source>
+            <translation>Intelグラフィックス専用です。ウィンドウ表示で、完成した画面をWindowsのデスクトップを待たずに表示し、入力遅延を減らします。全画面表示や他のグラフィックカードでは変わりません。次にゲームを起動したときから反映されます。録画ソフトの映像が黒くなる場合はオフにしてください。</translation>
+        </message>
+        <message>
+            <source>Bypass desktop compositing (KDE on X11)</source>
+            <translation>デスクトップの画面合成を止める (X11のKDE)</translation>
+        </message>
+        <message>
+            <source>Asks the desktop not to draw the screen itself while a game is in fullscreen, which can reduce the input delay. KDE Plasma on X11 does so. Other desktops decide for themselves, and on Wayland this does nothing. The picture can tear. Applies from the next time a game goes to fullscreen.</source>
+            <translation>ゲームを全画面で表示している間、デスクトップ側の画面合成を止めるよう要求します。入力遅延が減ることがあります。X11のKDE Plasmaが対応しています。ほかのデスクトップでは動作がそれぞれ異なり、Waylandでは効果がありません。画面にずれ（ティアリング）が出ることがあります。次に全画面にしたときから反映されます。</translation>
+        </message>
+        <message>
             <source>Shows screen effects that need frame buffer emulation, online too, without desyncs. Replaces GLideN64&apos;s own frame buffer setting. Takes effect after a restart.</source>
             <translation>フレームバッファエミュレーションが必要な画面効果を、オンラインでも同期ずれなしで表示します。GLideN64のフレームバッファ設定は、この設定に置き換わります。再起動後に反映されます。</translation>
         </message>
@@ -893,6 +901,18 @@
         <message>
             <source>&amp;Fullscreen</source>
             <translation>全画面表示(&amp;F)</translation>
+        </message>
+        <message>
+            <source>Low-latency display</source>
+            <translation>低遅延表示</translation>
+        </message>
+        <message>
+            <source>Low-latency display was turned off.</source>
+            <translation>低遅延表示をオフにしました。</translation>
+        </message>
+        <message>
+            <source>RMG-K ended unexpectedly while the graphics driver was busy with it. You can turn it on again in Settings &gt; Display.</source>
+            <translation>グラフィックドライバーがこの機能を処理している間に、RMG-Kが予期せず終了しました。「設定」の「表示」で再びオンにできます。</translation>
         </message>
         <message>
             <source>&amp;Github Repository</source>
@@ -3763,6 +3783,18 @@ ROMディレクトリへ追加して一覧を更新してから、もう一度�
             <translation>対戦中は途中参加の設定を変更できません。</translation>
         </message>
         <message>
+            <source>Can't be changed while a player is being added or moved.</source>
+            <translation>プレイヤーの追加または移動中は変更できません。</translation>
+        </message>
+        <message>
+            <source>Nobody can be added to this match because someone in it is on an older RMG-K version.</source>
+            <translation>古いバージョンのRMG-Kを使っている人がいるため、この対戦には誰も追加できません。</translation>
+        </message>
+        <message>
+            <source>The grayed-out options can't be changed during a match.</source>
+            <translation>グレー表示の項目は対戦中に変更できません。</translation>
+        </message>
+        <message>
             <source>Let players join while a game is running. You add them with Add to Game.</source>
             <translation>ゲーム中でもプレイヤーが参加できるようにします。参加したプレイヤーは「ゲームに追加」で追加します。</translation>
         </message>
@@ -5219,6 +5251,74 @@ ROMディレクトリへ追加して一覧を更新してから、もう一度�
             <translation>プレイ中</translation>
         </message>
         <message>
+            <source>Late join is off</source>
+            <translation>途中参加がオフ</translation>
+        </message>
+        <message>
+            <source>%1 can't join this match</source>
+            <translation>%1はこの対戦に参加できません</translation>
+        </message>
+        <message>
+            <source>They're on a different RMG-K version from the host. You can invite them once the match ends.</source>
+            <translation>ホストと異なるバージョンのRMG-Kを使っています。対戦が終わったら招待できます。</translation>
+        </message>
+        <message>
+            <source>Late join is off, so nobody new can join until the next match.</source>
+            <translation>途中参加がオフのため、次の対戦まで新しい人は参加できません。</translation>
+        </message>
+        <message>
+            <source>Late join is off. Turn on Allow joins after start to let people join this match.</source>
+            <translation>途中参加がオフです。この対戦に参加できるようにするには「開始後の参加を許可」をオンにしてください。</translation>
+        </message>
+        <message>
+            <source>This match only has %1 ports. Seats past that are for the next match.</source>
+            <translation>この対戦のポートは%1つだけです。それより後の席は次の対戦から使えます。</translation>
+        </message>
+        <message>
+            <source>P%1 is playing. Drag them to a lower port to take seats away.</source>
+            <translation>P%1がプレイ中です。席を減らすには、小さい番号のポートにドラッグしてください。</translation>
+        </message>
+        <message>
+            <source>Next match</source>
+            <translation>次の対戦</translation>
+        </message>
+        <message>
+            <source>This match only has %1 ports, so they can play in the next one. To add them now, drag them to a lower port nobody is playing on.</source>
+            <translation>この対戦のポートは%1つだけなので、次の対戦から参加できます。今追加するには、誰もプレイしていない小さい番号のポートにドラッグしてください。</translation>
+        </message>
+        <message>
+            <source>%1 is waiting to join, but this match has no port for their seat. They'll play in the next match unless you move them to a free lower port.</source>
+            <translation>%1が参加待ちですが、この対戦にはその席のポートがありません。空いている小さい番号のポートに移動しない限り、次の対戦から参加します。</translation>
+        </message>
+        <message>
+            <source>%1 is waiting to join, but this match has no port for their seat. They'll play in the next match unless the host moves them to a free lower port.</source>
+            <translation>%1が参加待ちですが、この対戦にはその席のポートがありません。ホストが空いている小さい番号のポートに移動しない限り、次の対戦から参加します。</translation>
+        </message>
+        <message>
+            <source>%1 is waiting for the next match (no port for them in this one)</source>
+            <translation>%1は次の対戦を待っています（この対戦には空きポートなし）</translation>
+        </message>
+        <message>
+            <source>A match is in progress, but it has no port for your seat. You'll play in the next match unless the host moves you to a free lower port.</source>
+            <translation>対戦中ですが、この対戦にはあなたの席のポートがありません。ホストが空いている小さい番号のポートに移動しない限り、次の対戦から参加します。</translation>
+        </message>
+        <message>
+            <source>This match has no port for your seat. The host can still add you if they move you to a free lower port.</source>
+            <translation>この対戦にはあなたの席のポートがありません。ホストが空いている小さい番号のポートに移動すれば参加できます。</translation>
+        </message>
+        <message>
+            <source>This match only has %1 ports, and someone else on their PC is past them. They join together, so they can play in the next match.</source>
+            <translation>この対戦のポートは%1つだけで、同じPCの別のプレイヤーがその範囲外にいます。一緒に参加するため、次の対戦から参加できます。</translation>
+        </message>
+        <message>
+            <source>P%1 is playing, so their seat has to stay.</source>
+            <translation>P%1がプレイ中のため、その席は減らせません。</translation>
+        </message>
+        <message>
+            <source>No free port</source>
+            <translation>空きポートなし</translation>
+        </message>
+        <message>
             <source>One at a time</source>
             <translation>一度に1件まで</translation>
         </message>
@@ -6076,6 +6176,14 @@ When off, challenges and invites appear only in history. In-game chat stays visi
         <message>
             <source>%1 of %2 seats</source>
             <translation>%1/%2席</translation>
+        </message>
+        <message>
+            <source>Match in progress</source>
+            <translation>対戦中</translation>
+        </message>
+        <message>
+            <source>You'll wait in the room until the host adds you to the game.</source>
+            <translation>ホストがゲームに追加するまで、ルームで待ちます。</translation>
         </message>
         <message>
             <source>%1 sec</source>

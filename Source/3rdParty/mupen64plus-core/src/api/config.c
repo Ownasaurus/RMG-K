@@ -27,6 +27,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <locale.h>
+#ifdef USE_SDL3
+#include <SDL3/SDL.h>
+#else
+#include <SDL.h>
+#endif
 
 #define M64P_CORE_PROTOTYPES 1
 #include "callbacks.h"
@@ -78,19 +84,119 @@ static char       *l_UserDataDirOverride = NULL;
 static config_list l_ConfigListActive = NULL;
 static config_list l_ConfigListSaved = NULL;
 
+/* The front-end and the plugins use the lists from more than one thread, so
+ * every exported function that touches them holds this lock until it returns.
+ * SDL's mutexes are recursive: callbacks can use the config functions too. */
+#ifdef USE_SDL3
+static SDL_Mutex  *l_ConfigMutex = NULL;
+#else
+static SDL_mutex  *l_ConfigMutex = NULL;
+#endif
+
+static int config_lock(void)
+{
+    if (l_ConfigMutex != NULL)
+        SDL_LockMutex(l_ConfigMutex);
+    return l_ConfigMutex != NULL;
+}
+
+static void config_unlock(int *locked)
+{
+    if (*locked)
+        SDL_UnlockMutex(l_ConfigMutex);
+}
+
+#define LOCK_CONFIG() __attribute__((cleanup(config_unlock), unused)) int config_locked = config_lock()
+
 /* --------------- */
 /* local functions */
 /* --------------- */
 
+/* The config file always uses '.' as the decimal separator, but the C library
+ * reads and writes numbers with the separator of the user's locale (Qt selects
+ * that locale on Linux). These helpers translate between the two. */
+static const char *locale_decimal_point(void)
+{
+    const struct lconv *lc = localeconv();
+
+    if (lc == NULL || lc->decimal_point == NULL || lc->decimal_point[0] == '\0')
+        return ".";
+
+    return lc->decimal_point;
+}
+
+/* copies a number, replacing its first separator 'from' with 'to' */
+static void copy_number(char *dest, size_t size, const char *string, const char *from, const char *to)
+{
+    const char *point = strstr(string, from);
+
+    if (point == NULL)
+        snprintf(dest, size, "%s", string);
+    else
+        snprintf(dest, size, "%.*s%s%s", (int) (point - string), string, to, point + strlen(from));
+}
+
+/* Older versions wrote the locale's separator to the file. Recognize a comma
+ * whatever the current locale is, when the value looks exactly like "%f"
+ * output: strings are quoted in the file, so this can't be one. */
+static int is_comma_float(const char *string)
+{
+    size_t digits;
+
+    if (*string == '-')
+        string++;
+    digits = strspn(string, "0123456789");
+    if (digits == 0 || string[digits] != ',')
+        return 0;
+    string += digits + 1;
+
+    return strspn(string, "0123456789") == 6 && string[6] == '\0';
+}
+
+static void number_to_locale(char *dest, size_t size, const char *string)
+{
+    copy_number(dest, size, string, is_comma_float(string) ? "," : ".", locale_decimal_point());
+}
+
+static float string_to_float(const char *string)
+{
+    char number[128];
+
+    number_to_locale(number, sizeof(number), string);
+    return (float) strtod(number, NULL);
+}
+
+static void float_to_string(char *dest, size_t size, float value)
+{
+    char number[128];
+
+    snprintf(number, sizeof(number), "%f", value);
+    copy_number(dest, size, number, locale_decimal_point(), ".");
+}
+
 static int is_numeric(const char *string)
 {
+    char number[128];
     char chTemp[16];
     float fTemp;
-    int rval = sscanf(string, "%f%8s", &fTemp, chTemp);
+    int rval;
+
+    /* too long to be a number, don't judge it by its first part */
+    if (strlen(string) >= sizeof(number) - 8)
+        return 0;
+
+    number_to_locale(number, sizeof(number), string);
+    rval = sscanf(number, "%f%8s", &fTemp, chTemp);
 
     /* I want to find exactly one matched input item: a number with no garbage on the end */
-    /* I use sscanf() instead of a custom loop because this routine must handle locales in which the decimal separator is not '.' */
     return (rval == 1);
+}
+
+static int has_decimal(const char *string)
+{
+    return strchr(string, '.') != NULL
+        || strstr(string, locale_decimal_point()) != NULL
+        || is_comma_float(string);
 }
 
 /* This function returns a pointer to the pointer of the requested section
@@ -430,7 +536,11 @@ static m64p_error write_configlist_file(void)
             if (curr_var->type == M64TYPE_INT)
                 fprintf(fPtr, "%s = %i\n", curr_var->name, curr_var->val.integer);
             else if (curr_var->type == M64TYPE_FLOAT)
-                fprintf(fPtr, "%s = %f\n", curr_var->name, curr_var->val.number);
+            {
+                char number[128];
+                float_to_string(number, sizeof(number), curr_var->val.number);
+                fprintf(fPtr, "%s = %s\n", curr_var->name, number);
+            }
             else if (curr_var->type == M64TYPE_BOOL && curr_var->val.integer)
                 fprintf(fPtr, "%s = True\n", curr_var->name);
             else if (curr_var->type == M64TYPE_BOOL && !curr_var->val.integer)
@@ -490,6 +600,13 @@ m64p_error ConfigInit(const char *ConfigDirOverride, const char *DataDirOverride
 
     if (l_ConfigInit)
         return M64ERR_ALREADY_INIT;
+
+    /* kept after ConfigShutdown(), another thread can still be waiting for it */
+    if (l_ConfigMutex == NULL)
+        l_ConfigMutex = SDL_CreateMutex();
+    if (l_ConfigMutex == NULL)
+        return M64ERR_NO_MEMORY;
+
     l_ConfigInit = 1;
 
     /* if a data directory was specified, make a copy of it */
@@ -602,9 +719,9 @@ m64p_error ConfigInit(const char *ConfigDirOverride, const char *DataDirOverride
                 else if (is_numeric(l.value))
                 {
                     /* preserve values as floats if they are written in the config as floats */
-                    if (strchr(l.value, '.'))
+                    if (has_decimal(l.value))
                     {
-                        float val_float = (float) strtod(l.value, NULL);
+                        float val_float = string_to_float(l.value);
                         ConfigSetDefaultFloat((m64p_handle) current_section, l.name, val_float, lastcomment);
                     }
                     else
@@ -637,6 +754,8 @@ m64p_error ConfigInit(const char *ConfigDirOverride, const char *DataDirOverride
 
 m64p_error ConfigShutdown(void)
 {
+    LOCK_CONFIG();
+
     /* reset the initialized flag */
     if (!l_ConfigInit)
         return M64ERR_NOT_INIT;
@@ -785,6 +904,7 @@ EXPORT m64p_error CALL ConfigExternalGetParameter(m64p_handle Handle, const char
 
 EXPORT m64p_error CALL ConfigListSections(void *context, void (*SectionListCallback)(void * context, const char * SectionName))
 {
+    LOCK_CONFIG();
     config_section *curr_section;
 
     if (!l_ConfigInit)
@@ -805,6 +925,7 @@ EXPORT m64p_error CALL ConfigListSections(void *context, void (*SectionListCallb
 
 EXPORT m64p_error CALL ConfigOpenSection(const char *SectionName, m64p_handle *ConfigSectionHandle)
 {
+    LOCK_CONFIG();
     config_section **curr_section;
     config_section *new_section;
 
@@ -836,6 +957,7 @@ EXPORT m64p_error CALL ConfigOpenSection(const char *SectionName, m64p_handle *C
 
 EXPORT m64p_error CALL ConfigListParameters(m64p_handle ConfigSectionHandle, void *context, void (*ParameterListCallback)(void * context, const char *ParamName, m64p_type ParamType))
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *curr_var;
 
@@ -861,6 +983,7 @@ EXPORT m64p_error CALL ConfigListParameters(m64p_handle ConfigSectionHandle, voi
 
 EXPORT int CALL ConfigHasUnsavedChanges(const char *SectionName)
 {
+    LOCK_CONFIG();
     config_section *input_section, *curr_section;
     config_var *active_var, *saved_var;
 
@@ -974,6 +1097,7 @@ EXPORT int CALL ConfigHasUnsavedChanges(const char *SectionName)
 
 EXPORT m64p_error CALL ConfigDeleteSection(const char *SectionName)
 {
+    LOCK_CONFIG();
     config_section **curr_section_link;
     config_section *next_section;
 
@@ -1000,6 +1124,7 @@ EXPORT m64p_error CALL ConfigDeleteSection(const char *SectionName)
 
 EXPORT m64p_error CALL ConfigSaveFile(void)
 {
+    LOCK_CONFIG();
     if (!l_ConfigInit)
         return M64ERR_NOT_INIT;
 
@@ -1012,6 +1137,7 @@ EXPORT m64p_error CALL ConfigSaveFile(void)
 
 EXPORT m64p_error CALL ConfigSaveSection(const char *SectionName)
 {
+    LOCK_CONFIG();
     config_section *curr_section, *new_section;
     config_section **insertion_point;
 
@@ -1052,6 +1178,7 @@ EXPORT m64p_error CALL ConfigSaveSection(const char *SectionName)
 
 EXPORT m64p_error CALL ConfigRevertChanges(const char *SectionName)
 {
+    LOCK_CONFIG();
     config_section **active_section_link, *active_section, *saved_section, *new_section;
 
     /* check input conditions */
@@ -1096,6 +1223,7 @@ EXPORT m64p_error CALL ConfigRevertChanges(const char *SectionName)
 
 EXPORT m64p_error CALL ConfigSetParameter(m64p_handle ConfigSectionHandle, const char *ParamName, m64p_type ParamType, const void *ParamValue)
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *var;
 
@@ -1157,6 +1285,7 @@ EXPORT m64p_error CALL ConfigSetParameter(m64p_handle ConfigSectionHandle, const
 
 EXPORT m64p_error CALL ConfigSetParameterHelp(m64p_handle ConfigSectionHandle, const char *ParamName, const char *ParamHelp)
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *var;
 
@@ -1185,6 +1314,7 @@ EXPORT m64p_error CALL ConfigSetParameterHelp(m64p_handle ConfigSectionHandle, c
 
 EXPORT m64p_error CALL ConfigGetParameter(m64p_handle ConfigSectionHandle, const char *ParamName, m64p_type ParamType, void *ParamValue, int MaxSize)
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *var;
 
@@ -1238,6 +1368,7 @@ EXPORT m64p_error CALL ConfigGetParameter(m64p_handle ConfigSectionHandle, const
 
 EXPORT m64p_error CALL ConfigGetParameterType(m64p_handle ConfigSectionHandle, const char *ParamName, m64p_type *ParamType)
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *var;
 
@@ -1263,6 +1394,7 @@ EXPORT m64p_error CALL ConfigGetParameterType(m64p_handle ConfigSectionHandle, c
 
 EXPORT const char * CALL ConfigGetParameterHelp(m64p_handle ConfigSectionHandle, const char *ParamName)
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *var;
 
@@ -1288,6 +1420,7 @@ EXPORT const char * CALL ConfigGetParameterHelp(m64p_handle ConfigSectionHandle,
 
 EXPORT m64p_error CALL ConfigSetDefaultInt(m64p_handle ConfigSectionHandle, const char *ParamName, int ParamValue, const char *ParamHelp)
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *var;
 
@@ -1323,6 +1456,7 @@ EXPORT m64p_error CALL ConfigSetDefaultInt(m64p_handle ConfigSectionHandle, cons
 
 EXPORT m64p_error CALL ConfigSetDefaultFloat(m64p_handle ConfigSectionHandle, const char *ParamName, float ParamValue, const char *ParamHelp)
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *var;
 
@@ -1358,6 +1492,7 @@ EXPORT m64p_error CALL ConfigSetDefaultFloat(m64p_handle ConfigSectionHandle, co
 
 EXPORT m64p_error CALL ConfigSetDefaultBool(m64p_handle ConfigSectionHandle, const char *ParamName, int ParamValue, const char *ParamHelp)
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *var;
 
@@ -1393,6 +1528,7 @@ EXPORT m64p_error CALL ConfigSetDefaultBool(m64p_handle ConfigSectionHandle, con
 
 EXPORT m64p_error CALL ConfigSetDefaultString(m64p_handle ConfigSectionHandle, const char *ParamName, const char * ParamValue, const char *ParamHelp)
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *var;
 
@@ -1433,6 +1569,7 @@ EXPORT m64p_error CALL ConfigSetDefaultString(m64p_handle ConfigSectionHandle, c
 
 EXPORT int CALL ConfigGetParamInt(m64p_handle ConfigSectionHandle, const char *ParamName)
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *var;
 
@@ -1477,6 +1614,7 @@ EXPORT int CALL ConfigGetParamInt(m64p_handle ConfigSectionHandle, const char *P
 
 EXPORT float CALL ConfigGetParamFloat(m64p_handle ConfigSectionHandle, const char *ParamName)
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *var;
 
@@ -1512,7 +1650,7 @@ EXPORT float CALL ConfigGetParamFloat(m64p_handle ConfigSectionHandle, const cha
         case M64TYPE_BOOL:
             return (var->val.integer != 0) ? 1.0f : 0.0f;
         case M64TYPE_STRING:
-            return (float) atof(var->val.string);
+            return string_to_float(var->val.string);
         default:
             DebugMessage(M64MSG_ERROR, "ConfigGetParamFloat(): invalid internal parameter type for '%s'", ParamName);
             return 0.0;
@@ -1521,6 +1659,7 @@ EXPORT float CALL ConfigGetParamFloat(m64p_handle ConfigSectionHandle, const cha
 
 EXPORT int CALL ConfigGetParamBool(m64p_handle ConfigSectionHandle, const char *ParamName)
 {
+    LOCK_CONFIG();
     config_section *section;
     config_var *var;
 
@@ -1565,6 +1704,7 @@ EXPORT int CALL ConfigGetParamBool(m64p_handle ConfigSectionHandle, const char *
 
 EXPORT const char * CALL ConfigGetParamString(m64p_handle ConfigSectionHandle, const char *ParamName)
 {
+    LOCK_CONFIG();
     static char outstr[64];  /* warning: not thread safe */
     config_section *section;
     config_var *var;
@@ -1599,7 +1739,7 @@ EXPORT const char * CALL ConfigGetParamString(m64p_handle ConfigSectionHandle, c
             outstr[63] = 0;
             return outstr;
         case M64TYPE_FLOAT:
-            snprintf(outstr, 63, "%f", var->val.number);
+            float_to_string(outstr, 63, var->val.number);
             outstr[63] = 0;
             return outstr;
         case M64TYPE_BOOL:

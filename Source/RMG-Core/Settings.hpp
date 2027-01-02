@@ -26,6 +26,8 @@ enum class SettingsID
     GUI_ExclusiveFullscreenMonitor,
     GUI_ExclusiveFullscreenResolution,
     GUI_ExclusiveFullscreenRefreshRate,
+    GUI_LowLatencyDisplay,
+    GUI_BypassCompositor,
     GUI_ConfirmDragDrop,
     GUI_OpenGLES,
     GUI_ShowVerboseLogMessages,
@@ -58,10 +60,6 @@ enum class SettingsID
     GUI_Version,
 
     // Netplay Settings
-    Netplay_Nickname,
-    Netplay_ServerJsonUrl,
-    Netplay_DispatcherUrl,
-    Netplay_SelectedServer,
     // This PC only, never sent or synced (Settings dialog, Netplay, Enhancements)
     Netplay_SmashCameraSmoothing,
     Netplay_UseInputSuggestions,

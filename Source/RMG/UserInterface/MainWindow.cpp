@@ -23,9 +23,6 @@
 #include "UserInterface/Dialog/Update/UpdateDialog.hpp"
 #endif // UPDATER
 #ifdef NETPLAY
-#include "Dialog/Netplay/NetplaySessionBrowserDialog.hpp"
-#include "Dialog/Netplay/CreateNetplaySessionDialog.hpp"
-#include "Dialog/Netplay/NetplaySessionDialog.hpp"
 #include "KailleraUIBridge.hpp"
 #include "Dialog/Kaillera/KailleraPlaybackDialog.hpp"
 #include "StreamViewer/StreamViewerClient.hpp"
@@ -43,6 +40,11 @@
 #include "OnScreenDisplay.hpp"
 #include "Callbacks.hpp"
 #include "VidExt.hpp"
+#ifdef _WIN32
+#include "DirectOutput.hpp"
+#else
+#include "Utilities/CompositorBypass.hpp"
+#endif // _WIN32
 
 #ifdef SCRIPTING_ENABLED
 #include <RMG-Scripting/ScriptManager.hpp>
@@ -53,9 +55,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #endif // UPDATER
-#ifdef NETPLAY
-#include <QWebSocket>
-#endif // NETPLAY
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -1658,6 +1657,25 @@ bool MainWindow::Init(QApplication* app, bool showUI, bool launchROM)
         return false;
     }
 
+#ifdef _WIN32
+    if (!this->isStreamViewer() && DirectOutputFailedLastTime())
+    {
+        CoreSettingsSetValue(SettingsID::GUI_LowLatencyDisplay, false);
+        CoreSettingsSave();
+
+        // once the window is there
+        QTimer::singleShot(0, this, [this]()
+        {
+            QMessageBox* msgBox = new QMessageBox(QMessageBox::Icon::Warning, tr("Low-latency display"),
+                tr("Low-latency display was turned off."), QMessageBox::Ok, this);
+            msgBox->setInformativeText(tr("RMG-K ended unexpectedly while the graphics driver was busy with it. You can turn it on again in Settings > Display."));
+            msgBox->setAttribute(Qt::WA_DeleteOnClose);
+            msgBox->setModal(false);
+            msgBox->show();
+        });
+    }
+#endif // _WIN32
+
     // add actions when there's no UI
     if (!showUI)
     {
@@ -1890,11 +1908,6 @@ void MainWindow::closeEvent(QCloseEvent *event)
     this->coreCallBacks->Stop();
 
 #ifdef NETPLAY
-    if (this->netplaySessionDialog != nullptr)
-    {
-        this->netplaySessionDialog->close();
-    }
-
     // Close ALL top-level Kaillera dialogs, including those with nullptr parent
     // (e.g. KailleraServerBrowserDialog, KailleraP2PDialog).
     // Their reject() handlers call kaillera_disconnect() / p2p_disconnect() for
@@ -2254,7 +2267,30 @@ void MainWindow::changeEvent(QEvent* event)
     {
         this->applyChromeStyle();
     }
+
+#ifndef _WIN32
+    // also when the desktop's own shortcut did it
+    if (event->type() == QEvent::WindowStateChange)
+    {
+        this->updateCompositorBypass();
+    }
+#endif // _WIN32
 }
+
+#ifndef _WIN32
+// Only for a game in fullscreen: the desktop loses its own effects meanwhile. A minimized
+// window still counts as fullscreen, but the desktop is in view then.
+void MainWindow::updateCompositorBypass(void)
+{
+    const bool bypass = this->ui_VidExtRenderMode != VidExtRenderMode::Invalid && this->isFullScreen() &&
+        !this->isMinimized() && CoreSettingsGetBoolValue(SettingsID::GUI_BypassCompositor);
+    if (bypass != this->ui_CompositorBypassed)
+    {
+        this->ui_CompositorBypassed = bypass;
+        Utilities::SetCompositorBypass(this, bypass);
+    }
+}
+#endif // _WIN32
 
 void MainWindow::configureTheme(QApplication* app)
 {
@@ -2702,28 +2738,9 @@ void MainWindow::connectEmulationThreadSignals(void)
             Qt::BlockingQueuedConnection);
 }
 
-void MainWindow::launchEmulationThread(QString cartRom, QString address, int port, int player)
-{
-    CoreSettingsSave();
-
-    if (this->emulationThread->isRunning() && !this->stopEmulationThread())
-    {
-        return;
-    }
-
-    this->emulationThread->SetNetplay(address, port, player);
-    this->launchEmulationThread(cartRom, "", false, -1, true);
-}
-
 void MainWindow::launchEmulationThread(QString cartRom, QString diskRom, bool refreshRomListAfterEmulation, int slot, bool netplay, bool dragdrop)
 {
 #ifdef NETPLAY
-    if (this->netplaySessionDialog != nullptr && !netplay)
-    {
-        this->showErrorMessage("EmulationThread::run Failed", "Cannot start emulation when netplay session is active");
-        return;
-    }
-
     // A match keeps the graphics settings it started with, so an open settings
     // window is closed before it starts.
     if (netplay && this->ui_GraphicsSettingsOpen)
@@ -2900,7 +2917,7 @@ void MainWindow::updateActions(bool inEmulation, bool isPaused)
     this->action_System_SoftReset->setEnabled(inEmulation && !netplaySessionActive);
     this->action_System_SoftReset->setShortcut(QKeySequence(keyBinding));
 #ifdef NETPLAY
-    this->action_Netplay_Start->setEnabled(!inEmulation && this->netplaySessionDialog == nullptr && this->kailleraSessionManager == nullptr);
+    this->action_Netplay_Start->setEnabled(!inEmulation && this->kailleraSessionManager == nullptr);
 #else
     this->action_Netplay_Start->setEnabled(inEmulation && !CoreHasInitNetplay() && !CoreHasInitKaillera());
 #endif
@@ -3036,7 +3053,7 @@ void MainWindow::updateActions(bool inEmulation, bool isPaused)
     this->action_View_Search->setEnabled(!inEmulation);
 
 #ifdef NETPLAY
-    const bool netplayLauncherAvailable = !inEmulation && this->netplaySessionDialog == nullptr && this->kailleraSessionManager == nullptr;
+    const bool netplayLauncherAvailable = !inEmulation && this->kailleraSessionManager == nullptr;
     this->action_Netplay_BrowseSessions->setEnabled(netplayLauncherAvailable);
     this->action_Netplay_P2P->setEnabled(netplayLauncherAvailable);
 #endif // NETPLAY
@@ -3448,6 +3465,10 @@ void MainWindow::checkForUpdates(bool silent, bool force)
         return;
     }
 
+#ifdef RMGK_TEST_BUILD_NUMBER
+    const QUrl releaseUrl("https://api.github.com/repos/Jay-Day/RMG-K/releases/tags/test-latest");
+#else
+    const QUrl releaseUrl("https://api.github.com/repos/Jay-Day/RMG-K/releases/latest");
     // only check for updates on stable versions unless forced
     QString currentVersion = QString::fromStdString(CoreGetVersion());
     if (!force)
@@ -3458,6 +3479,7 @@ void MainWindow::checkForUpdates(bool silent, bool force)
             return;
         }
     }
+#endif
 
     QString dateTimeFormat = "dd-MM-yyyy_hh:mm";
     QString lastUpdateCheckDateTimeString = QString::fromStdString(CoreSettingsGetStringValue(SettingsID::GUI_LastUpdateCheck));
@@ -3482,28 +3504,11 @@ void MainWindow::checkForUpdates(bool silent, bool force)
     QNetworkAccessManager* networkAccessManager = new QNetworkAccessManager(this);
     connect(networkAccessManager, &QNetworkAccessManager::finished, this, &MainWindow::on_networkAccessManager_Finished);
     networkAccessManager->setTransferTimeout(15000);
-    networkAccessManager->get(QNetworkRequest(QUrl("https://api.github.com/repos/Jay-Day/RMG-K/releases/latest")));
+    networkAccessManager->get(QNetworkRequest(releaseUrl));
 }
 #endif // UPDATER
 
 #ifdef NETPLAY
-void MainWindow::showNetplaySessionDialog(QWebSocket* webSocket, QJsonObject json, QString sessionFile)
-{
-    if (this->netplaySessionDialog != nullptr)
-    {
-        this->netplaySessionDialog->deleteLater();
-        this->netplaySessionDialog = nullptr;
-    }
-
-    this->netplaySessionDialog = new Dialog::NetplaySessionDialog(nullptr, webSocket, json, sessionFile);
-    connect(this->netplaySessionDialog, &Dialog::NetplaySessionDialog::OnPlayGame, this, &MainWindow::on_Netplay_PlayGame);
-    connect(this->netplaySessionDialog, &Dialog::NetplaySessionDialog::rejected, this, &MainWindow::on_NetplaySessionDialog_rejected);
-    this->netplaySessionDialog->show();
-
-    // force refresh of actions
-    this->updateActions(false, false);
-}
-
 void MainWindow::tryAutoStartNetplayOnStartup(void)
 {
     if (!this->ui_AutoStartNetplayOnStartupPending)
@@ -3995,7 +4000,7 @@ bool MainWindow::shouldBlockEmulationPauseForNetplay(void) const
     }
 
 #ifdef NETPLAY
-    if (this->kailleraSessionManager != nullptr || this->netplaySessionDialog != nullptr ||
+    if (this->kailleraSessionManager != nullptr ||
         this->ui_RollbackNetplayRoomActive || this->ui_RollbackNetplayLaunchActive)
     {
         return true;
@@ -4009,6 +4014,17 @@ bool MainWindow::shouldBlockEmulationPauseForNetplay(void) const
 
 namespace
 {
+#ifdef RMGK_TEST_BUILD_NUMBER
+    // The tag is reused. Actions puts the increasing workflow run number in the title.
+    quint64 testBuildNumber(const QJsonObject& release)
+    {
+        if (release.value("tag_name").toString() != "test-latest" || !release.value("prerelease").toBool())
+            return 0;
+
+        static const QRegularExpression title(R"(^Test build #([1-9][0-9]*) \([0-9a-f]{8}\)$)");
+        return title.match(release.value("name").toString()).captured(1).toULongLong();
+    }
+#else
     // Parse a semver-ish version tag ("0.9.3", "v0.9.3") into numeric
     // parts. Returns an empty vector for inputs that aren't pure
     // dot-separated integers (e.g. "vdev-100", "0.9.3-rc1"); callers
@@ -4051,6 +4067,7 @@ namespace
         }
         return 0;
     }
+#endif
 }
 
 void MainWindow::on_networkAccessManager_Finished(QNetworkReply* reply)
@@ -4068,10 +4085,20 @@ void MainWindow::on_networkAccessManager_Finished(QNetworkReply* reply)
     QJsonDocument jsonDocument = QJsonDocument::fromJson(reply->readAll());
     QJsonObject jsonObject = jsonDocument.object();
 
+    reply->deleteLater();
+
+#ifdef RMGK_TEST_BUILD_NUMBER
+    const quint64 latestBuild = testBuildNumber(jsonObject);
+    if (latestBuild == 0)
+    {
+        if (!this->ui_SilentUpdateCheck)
+            this->showErrorMessage("Failed to check for updates", "Invalid test build information.");
+        return;
+    }
+    const bool upToDate = latestBuild <= RMGK_TEST_BUILD_NUMBER;
+#else
     QString currentVersion = QString::fromStdString(CoreGetVersion());
     QString latestVersion = jsonObject.value("tag_name").toString();
-
-    reply->deleteLater();
 
     // GitHub's /releases/latest endpoint only returns the latest
     // *non-prerelease*. If we're running a pre-release tag (e.g. 0.9.3
@@ -4081,7 +4108,9 @@ void MainWindow::on_networkAccessManager_Finished(QNetworkReply* reply)
     // prompt when latest is genuinely newer.
     const QVector<int> currentParts = parseSemverParts(currentVersion);
     const QVector<int> latestParts  = parseSemverParts(latestVersion);
-    if (compareSemver(currentParts, latestParts) >= 0)
+    const bool upToDate = compareSemver(currentParts, latestParts) >= 0;
+#endif
+    if (upToDate)
     {
         if (!this->ui_SilentUpdateCheck)
         {
@@ -5287,20 +5316,6 @@ void MainWindow::on_Action_View_Search(void)
     });
 }
 
-void MainWindow::on_Action_Netplay_CreateSession(void)
-{
-#ifdef NETPLAY
-    static QWebSocket webSocket;
-
-    Dialog::CreateNetplaySessionDialog dialog(this, &webSocket, this->ui_Widget_RomBrowser->GetModelData());
-    int ret = dialog.exec();
-    if (ret == QDialog::Accepted)
-    {
-        this->showNetplaySessionDialog(&webSocket, dialog.GetSessionJson(), dialog.GetSessionFile());
-    }
-#endif // NETPLAY
-}
-
 void MainWindow::openNetplayLauncher(int initialTab)
 {
 #ifdef NETPLAY
@@ -5450,17 +5465,6 @@ void MainWindow::on_Action_Netplay_P2P(void)
 {
     // Menu "Peer to Peer" → launcher on the P2P tab.
     this->openNetplayLauncher(1);
-}
-
-void MainWindow::on_Action_Netplay_ViewSession(void)
-{
-#ifdef NETPLAY
-    if (this->netplaySessionDialog != nullptr &&
-        this->netplaySessionDialog->isHidden())
-    {
-        this->netplaySessionDialog->show();
-    }
-#endif
 }
 
 #ifdef NETPLAY
@@ -5855,8 +5859,8 @@ void MainWindow::on_Lobby_SessionRequested(QString gameName, QString romFile, QS
         CoreSerializeNetplayGameOptions(CoreGetNetplayGameOptions(), gameOptions);
     n02::recordingSetGameOptions(gameOptions);
     // And whether it emulates its own controllers, with their paks when
-    // a port has one (on the ports the header counts), as its manifest
-    // gave them.
+    // a port has one (on the ports the header counts) and the ports that are
+    // plugged in unless all are all along, as its manifest gave them.
     CoreNetplayControllers controllers;
     const bool sessionControllers = CoreGetNetplayControllers(controllers);
     controllers.Ports = std::clamp(seatCount, 1, 4);
@@ -5865,7 +5869,7 @@ void MainWindow::on_Lobby_SessionRequested(QString gameName, QString romFile, QS
     const bool anyPak = std::any_of(controllers.Paks.begin(), controllers.Paks.end(),
         [](CoreNetplayPak pak) { return pak != CoreNetplayPak::None; });
     n02::recordingSetControllers(sessionControllers,
-        sessionControllers && anyPak ? CoreSerializeNetplayControllers(controllers) : std::string());
+        sessionControllers && (anyPak || controllers.PluggedPorts != 0) ? CoreSerializeNetplayControllers(controllers) : std::string());
     // And the ROM settings it runs on, its host's or the ROM database's: a
     // later version's database can have others.
     CoreNetplayRomSettings romSettings;
@@ -6623,12 +6627,6 @@ void MainWindow::on_Emulation_Finished(bool ret, QString error)
     {
         n02::endGame();
     }
-
-    if (this->netplaySessionDialog != nullptr)
-    {
-        this->netplaySessionDialog->deleteLater();
-        this->netplaySessionDialog = nullptr;
-    }
 #endif // NETPLAY
 
     if (!this->ui_QuitAfterEmulation &&
@@ -6841,32 +6839,13 @@ void MainWindow::on_RomBrowser_Cheats(QString file)
     }
 }
 
-void MainWindow::on_Netplay_PlayGame(QString file, QString address, int port, int player)
-{
-    this->launchEmulationThread(file, address, port, player);
-}
-
-void MainWindow::on_NetplaySessionDialog_rejected()
-{
-#ifdef NETPLAY
-    bool isRunning = CoreIsEmulationRunning();
-    bool isPaused = CoreIsEmulationPaused();
-
-    if (this->netplaySessionDialog != nullptr)
-    {
-        this->netplaySessionDialog->deleteLater();
-        this->netplaySessionDialog = nullptr;
-    }
-
-    // force refresh of actions
-    this->updateActions(isRunning, isPaused);
-#endif // NETPLAY
-}
-
 void MainWindow::on_VidExt_Init(VidExtRenderMode renderMode)
 {
     this->ui_VidExtRenderMode   = renderMode;
     this->ui_VidExtForceSetMode = true;
+#ifndef _WIN32
+    this->updateCompositorBypass();
+#endif // _WIN32
 
     if (CoreSettingsGetBoolValue(SettingsID::GUI_OpenGLES))
     {
@@ -7786,6 +7765,9 @@ void MainWindow::on_VidExt_Quit(void)
     }
 
     this->ui_VidExtRenderMode = VidExtRenderMode::Invalid;
+#ifndef _WIN32
+    this->updateCompositorBypass();
+#endif // _WIN32
 }
 
 #ifdef _WIN32
